@@ -392,6 +392,78 @@ private slots:
         }
     }
 
+    // Every machine stops level, and never trips anything, with its
+    // acceleration, deceleration and jerk anywhere in their ranges, on short
+    // runs and long ones, up and down.
+    void rideSettingsStopLevel() {
+        QStringList bad;
+        for (int profile = 0; profile < 3; ++profile)
+            for (int corner = 0; corner < 8; ++corner) {
+                const Ride ride{corner & 1 ? MaxRate : MinRate, corner & 2 ? MaxRate : MinRate, corner & 4 ? MaxJerk : MinJerk};
+                Group g;
+                g.configure(profile, 1);
+                g.setRide(ride);
+                Elevator &e = g.car(0);
+                const double H = g.profile().floorHeight;
+                g.advance(1);
+                for (int target : {1, 4, 3, 0}) {
+                    e.registerCarCall(target);
+                    const bool ok = runUntil(g, [&] { return e.door() >= 1; }, 120);
+                    const double error = e.position() - target * H;
+                    if (!ok || std::abs(error) > e.atFloorTolerance() || e.governorTripped() || e.overloadTripped())
+                        bad << QString("%1 %2/%3/%4 to %5: %6 mm").arg(QString::fromStdString(g.profile().id)).arg(ride.acceleration).arg(ride.deceleration).arg(ride.jerk).arg(target).arg(error * 1000, 0, 'f', 0);
+                    runUntil(g, [&] { return e.door() <= 0; }, 30);
+                }
+            }
+        QVERIFY2(bad.isEmpty(), qPrintable(bad.join("; ")));
+    }
+
+    // The pattern drive follows its settings: the acceleration the car
+    // reaches is the one set; and a run of one floor, which the pattern
+    // begins already within the slowdown distance, still gets well above
+    // leveling speed before it turns over onto the slowdown curve.
+    void patternFollowsTheRideSettings() {
+        for (double rate : {0.5, 1.0, 1.4}) {
+            Group g;
+            g.configure(1, 1);
+            g.setRide({rate, 1.0, 2.0});
+            Elevator &e = g.car(0);
+            g.advance(1);
+            e.registerCarCall(5);
+            double peak = 0;
+            QVERIFY(runUntil(g, [&] { peak = std::max(peak, e.acceleration()); return e.door() >= 1; }, 60));
+            QVERIFY2(std::abs(peak - rate) < 0.1 * rate, qPrintable(QString("%1 set, %2 reached").arg(rate).arg(peak)));
+        }
+        Group g;
+        g.configure(1, 1);
+        Elevator &e = g.car(0);
+        g.advance(1);
+        e.registerCarCall(1);
+        double fastest = 0;
+        QVERIFY(runUntil(g, [&] { fastest = std::max(fastest, e.speed()); return e.door() >= 1; }, 30));
+        QVERIFY2(fastest > 0.4 * e.ratedSpeed(), qPrintable(QString("%1 m/s").arg(fastest)));
+        QVERIFY(std::abs(e.position() - g.profile().floorHeight) < e.atFloorTolerance());
+    }
+
+    // A gentler setting takes longer over the same run, on every drive.
+    void gentlerRideTakesLonger() {
+        for (int profile = 0; profile < 3; ++profile) {
+            double took[2];
+            for (int k = 0; k < 2; ++k) {
+                Group g;
+                g.configure(profile, 1);
+                g.setRide(k ? Ride{0.4, 0.4, 1.0} : Ride{1.2, 1.2, 3.0});
+                Elevator &e = g.car(0);
+                g.advance(1);
+                const double start = g.time();
+                e.registerCarCall(4);
+                QVERIFY(runUntil(g, [&] { return e.door() >= 1; }, 120));
+                took[k] = g.time() - start;
+            }
+            QVERIFY2(took[1] > took[0] + 1, qPrintable(QString("%1: %2 s, %3 s").arg(QString::fromStdString(profiles()[profile].id)).arg(took[0]).arg(took[1])));
+        }
+    }
+
     // A door lock contact that won't make holds the car at the landing with
     // its doors shut; after a few seconds the doors reopen to wipe it, and
     // the mechanic's repair puts it right for good.
@@ -634,7 +706,7 @@ private slots:
                         const int d = e.direction();
                         const double now = e.position();
                         for (int f = 0; f < p.floors; ++f) {
-                            const double slowdown = f * H - d * p.slowdownDistance;
+                            const double slowdown = f * H - d * e.slowdownDistance();
                             if (d != 0 && e.normalRun() && (last[c] - slowdown) * (now - slowdown) <= 0 && last[c] != now)
                                 owed[c][f] = (e.carCall(f) ? 1 : 0) | (g.hallCall(f, d) ? 2 : 0);
                             const double sill = f * H;
@@ -1561,6 +1633,22 @@ private slots:
         QTRY_COMPARE(backend.faults().size(), 1);
         QTest::keyClick(window, Qt::Key_K);
         QTRY_COMPARE(backend.faults().size(), 0);
+
+        // Acceleration, deceleration and jerk, from the keyboard, with the
+        // sliders following.
+        const Ride ride = backend.group().ride();
+        QTest::keyClick(window, Qt::Key_U);
+        QTest::keyClick(window, Qt::Key_D, Qt::ShiftModifier);
+        QTest::keyClick(window, Qt::Key_J);
+        QVERIFY(backend.acceleration() > ride.acceleration);
+        QVERIFY(backend.deceleration() < ride.deceleration);
+        QVERIFY(backend.jerk() > ride.jerk || ride.jerk >= MaxJerk);
+        QTRY_VERIFY(std::abs(item(window->contentItem(), "accelSlider")->property("value").toDouble() - backend.acceleration()) < 1e-9);
+        QTRY_VERIFY(std::abs(item(window->contentItem(), "decelSlider")->property("value").toDouble() - backend.deceleration()) < 1e-9);
+        // The car takes the new setting once it stands.
+        for (int i = 0; i < 600 && backend.group().car(0).ride().acceleration != backend.acceleration(); ++i)
+            backend.advance(0.1);
+        QCOMPARE(backend.group().car(0).ride().acceleration, backend.acceleration());
 
         auto *help = window->findChild<QObject *>("help");
         QTest::keyClick(window, '?');

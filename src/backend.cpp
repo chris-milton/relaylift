@@ -389,6 +389,30 @@ void Backend::setRatedSpeed(double metresPerSecond) {
     emit controlsChanged();
 }
 
+void Backend::setAcceleration(double rate) {
+    Ride ride = m_group.ride();
+    ride.acceleration = rate;
+    m_group.setRide(ride);
+    wake();
+    emit controlsChanged();
+}
+
+void Backend::setDeceleration(double rate) {
+    Ride ride = m_group.ride();
+    ride.deceleration = rate;
+    m_group.setRide(ride);
+    wake();
+    emit controlsChanged();
+}
+
+void Backend::setJerk(double jerk) {
+    Ride ride = m_group.ride();
+    ride.jerk = jerk;
+    m_group.setRide(ride);
+    wake();
+    emit controlsChanged();
+}
+
 void Backend::toggleInspection() { toggleInspectionOn(m_selected); }
 void Backend::inspectionRunning(int direction) { inspectionRunningOn(m_selected, direction); }
 

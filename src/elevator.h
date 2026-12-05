@@ -39,6 +39,24 @@ constexpr double PassengerMass = 75.0;
 enum class DriveKind { WardLeonard, Pattern, AcTwoSpeed };
 enum class SelectorKind { TapeAdvancer, SelsynPawl, HoistwayCams };
 
+// How the car gets up to speed and slows: acceleration and deceleration in
+// m/s², and jerk, how fast either builds up, in m/s³. A pattern drive is set
+// to them directly; a stepped Ward-Leonard drive by its accelerating
+// dashpots, its slowdown contacts and its generator field's time constant; a
+// two-speed AC motor by its starting and braking reactors and its cams, with
+// no say in the jerk, since its windings are thrown across the line.
+struct Ride {
+    double acceleration;
+    double deceleration;
+    double jerk;
+    bool operator==(const Ride &o) const {
+        return acceleration == o.acceleration && deceleration == o.deceleration && jerk == o.jerk;
+    }
+    bool operator!=(const Ride &o) const { return !(*this == o); }
+};
+constexpr double MinRate = 0.3, MaxRate = 1.5;   // m/s², either way
+constexpr double MinJerk = 0.5, MaxJerk = 4.0;   // m/s³
+
 struct Profile {
     std::string id;
     DriveKind drive;
@@ -58,6 +76,7 @@ struct Profile {
     double minSpeed; // m/s, the range the controller can be adjusted over
     double maxSpeed;
     double torque;   // the most the drive gives, in rated torques
+    Ride ride;       // as the adjuster left it
 };
 
 const std::vector<Profile> &profiles();
@@ -175,6 +194,10 @@ public:
     // it takes effect the next time the car stands.
     void setRatedSpeed(double v) { m_nextSpeed = std::clamp(v, m_profile.minSpeed, m_profile.maxSpeed); }
     double ratedSpeed() const { return m_speedRated; }
+    // Readjusted acceleration, deceleration and jerk, also taking effect the
+    // next time the car stands.
+    void setRide(Ride ride);
+    const Ride &ride() const { return m_ride; }
     double slowdownDistance() const;
     double stopLead() const;
     double atFloorTolerance() const;
@@ -197,6 +220,8 @@ public:
     bool safetySwitchOpen() const { return m_safetySwitchOpen; }
     bool finalLimit() const;
     double motorCurrent() const { return m_current; }
+    // The car's acceleration, smoothed over a few hundredths of a second.
+    double acceleration() const { return m_accel; }
     double brakeSlip() const { return m_brakeSlip; }
     bool replaceFuses();
     bool resetOverload();
@@ -286,6 +311,7 @@ private:
     double m_stretchRate = 0;
     double m_field = 0;
     double m_pattern = 0;
+    double m_patternRate = 0; // m/s², the pattern's own acceleration
     double m_mgSpeed = 0;
     double m_door = 0;
     double m_carriage = 0;
@@ -306,6 +332,10 @@ private:
     int m_arrival = 0;        // the way the car came in to this stop
     double m_speedRated = 0;
     double m_nextSpeed = 0;
+    Ride m_ride{};
+    Ride m_nextRide{};
+    double patternCurve(double gap, double *slope) const;
+    double fieldTimeConstant() const;
     bool m_inspection = false;
     int m_inspectionRun = 0;
     bool m_fusesBlown = false;
@@ -361,6 +391,8 @@ public:
     RelayBank &bank() { return m_bank; }
     void setRatedSpeed(double v);
     double ratedSpeed() const { return m_speed; }
+    void setRide(Ride ride);
+    const Ride &ride() const { return m_ride; }
     int hallUpRelay(int floor) const { return m_hallUp[floor]; }
     int hallDownRelay(int floor) const { return m_hallDown[floor]; }
 
@@ -420,6 +452,7 @@ private:
     std::array<std::array<int, 2>, MaxFloors> m_given{};
     bool m_timedOut = false;
     double m_speed = 0;
+    Ride m_ride{};
     int m_hallTimer = -1;
     std::vector<bool> m_latched;
     std::vector<RelayEvent> m_events;

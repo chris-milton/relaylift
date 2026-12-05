@@ -14,13 +14,22 @@ Pick one with `M` or the Machine list.
   - **Leveling.** Car-top inductor relays (LU, LD) level the car into the floor.
 - **Westinghouse, 1960s.** Built for 10 floors, 200–700 ft/min (500 as built), regulated generator drive.
   - **Selector.** Modelled on Savage's US 3,160,232: a self-synchronous motor drives the synchronous carriage in step with the car. The advance carriage leads it by a slowdown distance on a lost-motion coupling.
-  - **Stopping.** A pawl relay (UPL, DPL) projects a pawl that catches the floor-stop unit of the floor where the car is to stop. The gap closing between the two carriages brings the speed pattern down smoothly, with no steps.
+  - **Stopping.** A pawl relay (UPL, DPL) projects a pawl that catches the floor-stop unit of the floor where the car is to stop. The gap closing between the two carriages brings the speed pattern down smoothly, with no steps. The pattern is jerk-limited both ways. On a run too short to reach full speed (one floor, say), the car turns over onto the slowdown curve partway up, reaching about 260 ft/min on a single floor at 500 ft/min rated.
 - **Two-speed AC.** Built for 6 floors, 50–200 ft/min (150 as built), a two-speed induction motor with no MG set.
   - **Selector.** There is no selector machine. Cams in the hoistway work a car-top switch, and a row of floor relays (1FL…) remembers which floor the car is bound for.
   - **Stopping.** The slowdown cam transfers the motor from its fast winding (F) to its slow one (S), and the stop cam sets the brake.
   - **No releveling.** Where the car stops depends on its load and direction, within a few centimetres.
 
-The `−` and `+` beside the Hoistway title (`PgDn` and `PgUp`) build the shaft for 2 to 20 floors; each machine starts with the floors it was built for. The rated speed slider (`.` and `,`) changes the machine's contract speed; slowdown distances, the speed pattern and the governor's tripping speed follow it, and a new speed takes effect once the car is standing. Haughton and Montgomery built relay cars too. I couldn't find enough detail about their selectors to model them faithfully, so they aren't here.
+The `−` and `+` beside the Hoistway title (`PgDn` and `PgUp`) build the shaft for 2 to 20 floors; each machine starts with the floors it was built for. The rated speed slider (`.` and `,`) changes the machine's contract speed; slowdown distances, the speed pattern and the governor's tripping speed follow it, and a new speed takes effect once the car is standing.
+
+The **acceleration**, **deceleration** and **jerk** sliders (`U`, `D`, `J`, with `Shift` for less) adjust the ride, from 1.0 to 4.9 ft/s² either way and 1.6 to 13.1 ft/s³. Like the speed, they take effect once the car stands, and the slowdown distance follows the deceleration. Each machine starts as its adjuster left it. Each drive takes the settings its own way:
+
+- **The Westinghouse pattern generator** follows them directly: the car accelerates and decelerates at the set rates, its acceleration building up and falling off at the set jerk. The field and motor round that off a little further.
+- **The Otis stepped drive** has no pattern to set:
+  - Acceleration sets the accelerating dashpots, and is the average from rest to full speed.
+  - Deceleration moves the slowdown contacts on the floor bars, and is the average over the slowdown.
+  - Jerk is the generator field's time constant, which rounds every step. A soft field (a low jerk) also holds back the acceleration and deceleration it can reach, and lengthens the slowdown to give the field time to catch up. Leveling, releveling and inspection keep their own field resistors and aren't affected.
+- **The two-speed AC car** has a starting reactor for acceleration, and braking resistance on its slow winding (with the slowdown cams moved to suit) for deceleration. Its windings are thrown across the line, so there's no jerk to adjust. Haughton and Montgomery built relay cars too. I couldn't find enough detail about their selectors to model them faithfully, so they aren't here.
 
 ## What all of them do
 
@@ -102,6 +111,9 @@ Distances, speeds and timings are representative, not taken from one installatio
 | `B` | Random breakdowns on or off |
 | `K` | Repair a breakdown |
 | `.` / `,` | Rated speed up or down, 25 ft/min |
+| `U` / `Shift+U` | More or less acceleration |
+| `D` / `Shift+D` | More or less deceleration |
+| `J` / `Shift+J` | More or less jerk |
 | `F` | Replace the main fuses |
 | `E` | Reset the motor overload relay |
 | `R` | Reset the governor |

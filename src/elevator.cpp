@@ -34,11 +34,11 @@ double sign(double v) { return v > 0 ? 1 : v < 0 ? -1 : 0; }
 const std::vector<Profile> &profiles() {
     static const std::vector<Profile> list = {
         {"otis", DriveKind::WardLeonard, SelectorKind::TapeAdvancer, 8, 3.66, 1.78, 2.40, 0.30, 0.0115, 1360,
-         1600, 0.45, 0.03, 2.0, true, 0.51, 2.54, 3.6},
+         1600, 0.45, 0.03, 2.0, true, 0.51, 2.54, 3.6, {0.6, 1.0, 3.7}},
         {"westinghouse", DriveKind::Pattern, SelectorKind::SelsynPawl, 10, 3.66, 2.54, 3.60, 0.30, 0.0170, 1590,
-         1900, 0.45, 0.01, 2.0, true, 1.02, 3.56, 3.6},
+         1900, 0.45, 0.01, 2.0, true, 1.02, 3.56, 3.6, {1.0, 1.0, 1.5}},
         {"ac", DriveKind::AcTwoSpeed, SelectorKind::HoistwayCams, 6, 3.05, 0.76, 0.90, 0.0, 0.040, 1135, 1300,
-         0.40, 0.06, 1.9, false, 0.25, 1.02, 2.8},
+         0.40, 0.06, 1.9, false, 0.25, 1.02, 2.8, {0.8, 0.8, 1.5}},
     };
     return list;
 }
@@ -101,6 +101,7 @@ Elevator::Elevator(const Profile &profile, Group &group, int index)
     m_floorRelay.fill(-1);
     const Profile &p = m_profile;
     m_speedRated = m_nextSpeed = p.contractSpeed;
+    m_ride = m_nextRide = p.ride;
 
     // Pickup and dropout times are those of the parts: a light relay closes in
     // a few tens of milliseconds, a heavy contactor slower, and the dashpot
@@ -182,21 +183,73 @@ Elevator::Elevator(const Profile &profile, Group &group, int index)
 // its speed; a pattern drive at a steady deceleration, so over the square of
 // it; and a two-speed car crawls in on its slow winding from a distance in
 // proportion to its speed.
+// A gentler deceleration needs the slowdown begun further out.
 double Elevator::slowdownDistance() const {
     const Profile &p = m_profile;
     const double v = m_speedRated;
+    const double gentler = p.ride.deceleration / m_ride.deceleration;
     switch (p.drive) {
     case DriveKind::WardLeonard:
-        return std::max(p.slowdownDistance * v / p.contractSpeed, p.levelingZone + 0.3);
+        // The field comes down in steps, each rounded by its time constant;
+        // averaged over the slowdown, a deceleration d wants about 0.76 v²/d,
+        // and a field slower than the machine was built with wants the
+        // distance it covers while the field catches up.
+        return std::max(0.76 * v * v / m_ride.deceleration + v * std::max(0.0, fieldTimeConstant() - 0.354),
+                        p.levelingZone + 0.3);
     case DriveKind::Pattern: {
-        const double deceleration =
-            p.contractSpeed * p.contractSpeed / (2 * (p.slowdownDistance - PatternFloor));
-        return PatternFloor + v * v / (2 * deceleration);
+        // Where the slowdown curve reaches full speed, plus what the pattern
+        // anticipates: the lag of the field and motor, and the time the
+        // deceleration takes to build up at the set jerk.
+        const double d = m_ride.deceleration;
+        const double floorSpeed = std::min(v, 0.10 * p.contractSpeed);
+        const double round = d * d / (2 * m_ride.jerk);
+        const double g0 = PatternFloor + floorSpeed * d / m_ride.jerk + d * d * d / (6 * m_ride.jerk * m_ride.jerk);
+        double g;
+        if (v <= floorSpeed)
+            g = PatternFloor;
+        else if (v <= floorSpeed + round)
+            g = PatternFloor + (v - floorSpeed) / round * (g0 - PatternFloor);
+        else
+            g = g0 + (v * v - (floorSpeed + round) * (floorSpeed + round)) / (2 * d);
+        return g + 0.3 * v + v * d / (2 * m_ride.jerk);
     }
     case DriveKind::AcTwoSpeed:
-        return std::max(0.25, p.slowdownDistance * v / p.contractSpeed);
+        return std::max(0.25, p.slowdownDistance * v / p.contractSpeed * gentler);
     }
     return p.slowdownDistance;
+}
+
+// The speed the pattern allows at a gap from the stop, and how fast that
+// allowance changes with the gap. At a steady deceleration the curve is a
+// square root; at its foot it rounds into the leveling speed over the time
+// the jerk takes to bring the deceleration back off.
+double Elevator::patternCurve(double gap, double *slope) const {
+    const Profile &p = m_profile;
+    const double d = m_ride.deceleration;
+    const double j = m_ride.jerk;
+    const double floorSpeed = std::min(m_speedRated, 0.10 * p.contractSpeed);
+    const double round = d * d / (2 * j);
+    const double g0 = PatternFloor + floorSpeed * d / j + d * d * d / (6 * j * j);
+    if (gap <= PatternFloor) {
+        *slope = 0;
+        return floorSpeed;
+    }
+    if (gap < g0) {
+        *slope = round / (g0 - PatternFloor);
+        return floorSpeed + round * (gap - PatternFloor) / (g0 - PatternFloor);
+    }
+    const double c = std::sqrt((floorSpeed + round) * (floorSpeed + round) + 2 * d * (gap - g0));
+    *slope = d / c;
+    return c;
+}
+
+// The generator field's time constant, set by its discharge resistor: it
+// rounds every step of the field, so it sets the stepped drive's jerk.
+double Elevator::fieldTimeConstant() const { return 1.31 / m_ride.jerk; }
+
+void Elevator::setRide(Ride ride) {
+    m_nextRide = {std::clamp(ride.acceleration, MinRate, MaxRate), std::clamp(ride.deceleration, MinRate, MaxRate),
+                  std::clamp(ride.jerk, MinJerk, MaxJerk)};
 }
 
 // How far short of the sill the stop is made. Leveling runs at the same few
@@ -482,7 +535,7 @@ bool Elevator::quiescent() const {
         || m_boarding)
         return false;
     // Hot parts cool, and the gauges show it.
-    if (m_motorHeat > 0 || m_fuseHeat > 0 || m_speedRated != m_nextSpeed)
+    if (m_motorHeat > 0 || m_fuseHeat > 0 || m_speedRated != m_nextSpeed || m_ride != m_nextRide)
         return false;
     if (std::abs(m_stretchRate) > 1e-5 || std::abs(m_stretch - staticStretch(position(), 0)) > 1e-5)
         return false;
@@ -507,8 +560,10 @@ bool Elevator::quiescent() const {
 
 void Elevator::step(double dt, double time, std::vector<RelayEvent> &events) {
     // A new rated speed takes effect with the car standing.
-    if (m_speedRated != m_nextSpeed && direction() == 0 && std::abs(m_speed) < 1e-3)
+    if ((m_speedRated != m_nextSpeed || m_ride != m_nextRide) && direction() == 0 && std::abs(m_speed) < 1e-3) {
         m_speedRated = m_nextSpeed;
+        m_ride = m_nextRide;
+    }
     const bool doorsOpen = m_door > 0;
     const bool doorsFullyOpen = m_door >= 1;
     physics(dt);
@@ -594,7 +649,13 @@ void Elevator::physics(double dt) {
                 field = inspectionField;
             target = dir * field;
         }
-        m_field += (target - m_field) * (1 - std::exp(-dt / 0.35));
+        // The field's time constant, set by its discharge resistor, rounds
+        // each running step: the softer the jerk, the slower the field
+        // follows.
+        // Leveling, releveling and inspection work the field through their
+        // own resistors, at the machine's own time constant.
+        const bool running = dir != 0 && !leveling && !m_relevelRun && !inspecting;
+        m_field += (target - m_field) * (1 - std::exp(-dt / (running ? fieldTimeConstant() : 0.354)));
         motorTarget = generatorVoltage() * v - p.droop * v * u;
         break;
     }
@@ -604,27 +665,63 @@ void Elevator::physics(double dt) {
         // and the synchronous carriage brings the pattern down for a steady
         // deceleration. The regulator holds the generator to the pattern
         // tightly, so the load hardly changes the speed.
+        // The pattern itself is jerk-limited: its acceleration builds up and
+        // falls off at the set jerk, so the speed rounds into each change.
         double target = 0;
         if (dir != 0 && picked(GR)) {
-            const double deceleration =
-                p.contractSpeed * p.contractSpeed / (2 * (p.slowdownDistance - PatternFloor));
+            const double a = m_ride.acceleration;
+            const double d = m_ride.deceleration;
+            const double j = m_ride.jerk;
             if (m_relevelRun) {
                 m_pattern = relevelField;
+                m_patternRate = 0;
             } else if (inspecting) {
                 m_pattern = inspectionField;
+                m_patternRate = 0;
             } else if (!picked(BK)) {
                 m_pattern = 0;
-            } else if (!m_engaged) {
-                m_pattern = std::min(1.0, m_pattern + dt * 1.0 / v);
+                m_patternRate = 0;
             } else {
-                // Anticipates the lag of the field and the motor.
-                const double gap = dir * (m_advancer * H - position()) - std::abs(m_speed) * 0.3;
-                const double pattern = std::sqrt(2 * deceleration * std::max(0.0, gap - PatternFloor)) / v;
-                m_pattern = std::max(std::min(1.0, 0.10 * p.contractSpeed / v), std::min(m_pattern, pattern));
+                const double speed = m_pattern * v;
+                // Up to full speed, easing off the acceleration in time to
+                // arrive there without overshooting.
+                double wanted = std::min(a, std::sqrt(2 * j * std::max(0.0, v - speed)));
+                // The slowdown curve, measured from the floor-stop unit once
+                // the pawl holds the advance carriage, and until then from
+                // the carriage's lead itself: the car must always be able to
+                // stop within it, so on a short run it turns over onto the
+                // curve in time. The curve anticipates the lag of the field
+                // and the motor; still accelerating, it looks ahead to where
+                // the speed will peak once the acceleration is eased off,
+                // and to the deceleration still to build up.
+                const double S = slowdownDistance();
+                double gap = (m_engaged ? dir * (m_advancer * H - position()) : S) - std::abs(m_speed) * 0.3;
+                double peak = speed;
+                if (m_patternRate > 0) {
+                    peak = speed + m_patternRate * m_patternRate / (2 * j);
+                    gap -= 0.5 * peak * m_patternRate / j + peak * d / (2 * j);
+                } else {
+                    gap -= speed * std::max(0.0, m_patternRate + d) / (2 * j);
+                }
+                double slope = 0;
+                const double curve = patternCurve(gap, &slope);
+                const double closing = m_engaged ? slope * std::abs(m_speed) : 0;
+                wanted = std::max(-1.4 * d, std::min(wanted, -closing + 2.0 * (curve - peak)));
+                m_patternRate += std::clamp(wanted - m_patternRate, -j * dt, j * dt);
+                const double floorSpeed = std::min(v, 0.10 * p.contractSpeed);
+                double next = std::min(v, speed + m_patternRate * dt);
+                // Slowing, the pattern holds at the leveling speed; starting
+                // it rises from nothing.
+                if (m_engaged && next < floorSpeed && speed >= floorSpeed - 1e-9)
+                    next = floorSpeed;
+                if ((next >= v && m_patternRate > 0) || (next == floorSpeed && m_patternRate < 0))
+                    m_patternRate = 0;
+                m_pattern = std::max(0.0, next) / v;
             }
             target = dir * (leveling && !m_relevelRun && !inspecting ? levelField : m_pattern);
         } else {
             m_pattern = 0;
+            m_patternRate = 0;
         }
         m_field += (target - m_field) * (1 - std::exp(-dt / 0.12));
         motorTarget = generatorVoltage() * v - p.droop * v * u;
@@ -638,11 +735,13 @@ void Elevator::physics(double dt) {
             m_field = 0;
         } else if (dir != 0 && picked(FW)) {
             motorTarget = dir * v - p.droop * v * u;
-            motorLag = 0.45;
+            // The starting reactor sets how hard the fast winding pulls away.
+            motorLag = 0.32 * v / m_ride.acceleration;
             m_field = dir;
         } else if (dir != 0 && picked(SW)) {
             motorTarget = dir * v / 4 - p.droop * v * u * 0.5;
-            motorLag = 0.3;
+            // And the braking resistance, how hard the slow winding holds it back.
+            motorLag = 0.26 * v / m_ride.deceleration;
             m_field = dir * 0.25;
         } else {
             torque = false;
@@ -1256,6 +1355,16 @@ void Elevator::evaluateCoils(double dt) {
     // floor bar open: the first at the slowdown point, the others nearer the
     // floor, so the generator field comes down in the steps it went up in.
     const double toGo = dir * targetError;
+    // The dashpots are set for the acceleration: the three steps, with the
+    // field's own lag, spread over the time it takes to reach full speed at
+    // that average rate.
+    if (has(A1)) {
+        const double ramp = 0.8 * m_speedRated / m_ride.acceleration;
+        const double scale = std::max(0.15, (ramp - 1.14 * fieldTimeConstant() + 0.1) / 2.1);
+        m_bank.relays()[m_role[A1]].pickup = 0.60 * scale;
+        m_bank.relays()[m_role[A2]].pickup = 0.70 * scale;
+        m_bank.relays()[m_role[A3]].pickup = 0.80 * scale;
+    }
     coil(A1, run && picked(BK) && !(slowing && toGo < 0.50 * S));
     coil(A2, run && picked(A1) && !(slowing && toGo < 0.75 * S));
     coil(A3, run && picked(A2) && !slowing);
@@ -1313,6 +1422,7 @@ void Group::configure(int profile, int cars) {
     if (index != m_profileIndex || m_speed <= 0) {
         m_profile = profiles()[index];
         m_speed = m_profile.contractSpeed;
+        m_ride = m_profile.ride;
     }
     m_profileIndex = index;
     m_carCount = std::clamp(cars, 1, 2);
@@ -1329,6 +1439,14 @@ int Elevator::indicatorFloor() const {
 void Group::setFloors(int floors) {
     m_profile.floors = std::clamp(floors, MinFloors, MaxFloors);
     reset();
+}
+
+void Group::setRide(Ride ride) {
+    for (auto &car : m_cars)
+        car->setRide(ride);
+    // What the cars will take, clamped as they clamp it.
+    m_ride = {std::clamp(ride.acceleration, MinRate, MaxRate), std::clamp(ride.deceleration, MinRate, MaxRate),
+              std::clamp(ride.jerk, MinJerk, MaxJerk)};
 }
 
 void Group::setRatedSpeed(double v) {
@@ -1400,6 +1518,7 @@ void Group::reset() {
     for (int n = 0; n < m_carCount; ++n) {
         m_cars.push_back(std::make_unique<Elevator>(p, *this, n));
         m_cars.back()->setRatedSpeed(m_speed);
+        m_cars.back()->setRide(m_ride);
     }
 }
 

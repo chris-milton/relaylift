@@ -182,6 +182,15 @@ class Backend : public QObject {
     Q_PROPERTY(bool inspection READ inspection NOTIFY controlsChanged)
     Q_PROPERTY(int inspectionRun READ inspectionRun NOTIFY controlsChanged)
     Q_PROPERTY(double ratedSpeed READ ratedSpeed NOTIFY controlsChanged)
+    // The ride, as adjusted: acceleration and deceleration in m/s², jerk in
+    // m/s³, and the range each can be set over.
+    Q_PROPERTY(double acceleration READ acceleration NOTIFY controlsChanged)
+    Q_PROPERTY(double deceleration READ deceleration NOTIFY controlsChanged)
+    Q_PROPERTY(double jerk READ jerk NOTIFY controlsChanged)
+    Q_PROPERTY(double minRate READ minRate CONSTANT)
+    Q_PROPERTY(double maxRate READ maxRate CONSTANT)
+    Q_PROPERTY(double minJerk READ minJerk CONSTANT)
+    Q_PROPERTY(double maxJerk READ maxJerk CONSTANT)
     Q_PROPERTY(double extraLoad READ extraLoad NOTIFY controlsChanged)
     Q_PROPERTY(double ropeWear READ ropeWear NOTIFY controlsChanged)
     Q_PROPERTY(double brakeWear READ brakeWear NOTIFY controlsChanged)
@@ -274,6 +283,13 @@ public:
     bool inspection() const { return car().inspection(); }
     int inspectionRun() const { return car().inspectionRun(); }
     double ratedSpeed() const { return m_group.ratedSpeed(); }
+    double acceleration() const { return m_group.ride().acceleration; }
+    double deceleration() const { return m_group.ride().deceleration; }
+    double jerk() const { return m_group.ride().jerk; }
+    double minRate() const { return MinRate; }
+    double maxRate() const { return MaxRate; }
+    double minJerk() const { return MinJerk; }
+    double maxJerk() const { return MaxJerk; }
     double extraLoad() const { return m_extraLoad[m_selected]; }
     double ropeWear() const { return m_ropeWear[m_selected]; }
     double brakeWear() const { return m_brakeWear[m_selected]; }
@@ -316,6 +332,9 @@ public:
     Q_INVOKABLE void forceRelay(bool group, int index, int how);
     Q_INVOKABLE void releaseRelays();
     Q_INVOKABLE void setRatedSpeed(double metresPerSecond);
+    Q_INVOKABLE void setAcceleration(double rate);
+    Q_INVOKABLE void setDeceleration(double rate);
+    Q_INVOKABLE void setJerk(double jerk);
     Q_INVOKABLE void toggleInspection();
     // Holding the car-top UP (1) or DOWN (-1) button, or neither (0).
     Q_INVOKABLE void inspectionRunning(int direction);

@@ -34,6 +34,7 @@ ApplicationWindow {
     readonly property int duplexWidth: 2440
     // Feet per minute, the way these machines were rated.
     readonly property real fpm: 196.85
+    readonly property real feet: 3.28084
     readonly property bool acDrive: backend.driveKind === "ac"
     // The car station's buttons: up to ten floors in rows of five, then in
     // three rows as the building grows, narrower and lower to fit.
@@ -53,7 +54,7 @@ ApplicationWindow {
     }
 
     // The top row's panels: the machine, load and wear, and the machine room.
-    readonly property int topHeight: 214
+    readonly property int topHeight: 262
 
     function faultText(fault) {
         switch (fault.kind) {
@@ -164,6 +165,12 @@ ApplicationWindow {
     Shortcut { sequence: "Y"; onActivated: backend.setWear(backend.wear + 0.1) }
     Shortcut { sequence: "Shift+Y"; onActivated: backend.setWear(backend.wear - 0.1) }
     Shortcut { sequence: "B"; onActivated: backend.toggleBreakdowns() }
+    Shortcut { sequence: "U"; onActivated: backend.setAcceleration(backend.acceleration + 0.25 / win.feet) }
+    Shortcut { sequence: "Shift+U"; onActivated: backend.setAcceleration(backend.acceleration - 0.25 / win.feet) }
+    Shortcut { sequence: "D"; onActivated: backend.setDeceleration(backend.deceleration + 0.25 / win.feet) }
+    Shortcut { sequence: "Shift+D"; onActivated: backend.setDeceleration(backend.deceleration - 0.25 / win.feet) }
+    Shortcut { sequence: "J"; enabled: !win.acDrive; onActivated: backend.setJerk(backend.jerk + 0.5 / win.feet) }
+    Shortcut { sequence: "Shift+J"; enabled: !win.acDrive; onActivated: backend.setJerk(backend.jerk - 0.5 / win.feet) }
     Shortcut { sequence: "K"; onActivated: backend.repair() }
     Shortcut { sequence: "."; onActivated: backend.setRatedSpeed(backend.ratedSpeed + 25 / win.fpm) }
     Shortcut { sequence: ","; onActivated: backend.setRatedSpeed(backend.ratedSpeed - 25 / win.fpm) }
@@ -387,6 +394,46 @@ ApplicationWindow {
                                     reading: qsTr("%1 ft/min").arg(win.number(value * win.fpm))
                                     onMoved: backend.setRatedSpeed(value)
                                 }
+                                SliderLine {
+                                    id: accelSlider
+                                    objectName: "accelSlider"
+                                    label: qsTr("Acceleration")
+                                    hint: win.acDrive ? qsTr("Set by the starting reactor: how hard the fast winding pulls away.")
+                                        : backend.driveKind === "pattern" ? qsTr("The pattern generator's acceleration.")
+                                        : qsTr("Set by the accelerating dashpots: the average from rest to full speed.")
+                                    from: backend.minRate
+                                    to: backend.maxRate
+                                    stepSize: 0.25 / win.feet
+                                    reading: qsTr("%1 ft/s²").arg(win.number(value * win.feet, 1))
+                                    onMoved: backend.setAcceleration(value)
+                                }
+                                SliderLine {
+                                    id: decelSlider
+                                    objectName: "decelSlider"
+                                    label: qsTr("Deceleration")
+                                    hint: win.acDrive ? qsTr("Set by the braking resistance on the slow winding, and the slowdown cams moved to suit.")
+                                        : backend.driveKind === "pattern" ? qsTr("The slowdown curve's deceleration; the slowdown distance follows it.")
+                                        : qsTr("Set by where the slowdown contacts sit on the floor bars: the average over the slowdown.")
+                                    from: backend.minRate
+                                    to: backend.maxRate
+                                    stepSize: 0.25 / win.feet
+                                    reading: qsTr("%1 ft/s²").arg(win.number(value * win.feet, 1))
+                                    onMoved: backend.setDeceleration(value)
+                                }
+                                SliderLine {
+                                    id: jerkSlider
+                                    objectName: "jerkSlider"
+                                    label: qsTr("Jerk")
+                                    enabled: !win.acDrive
+                                    hint: win.acDrive ? qsTr("The windings are thrown across the line: there is no jerk to adjust.")
+                                        : backend.driveKind === "pattern" ? qsTr("How fast the pattern's acceleration builds up and falls away.")
+                                        : qsTr("Set by the generator field's discharge resistor, which rounds every step. A soft field also holds back the acceleration and deceleration.")
+                                    from: backend.minJerk
+                                    to: backend.maxJerk
+                                    stepSize: 0.5 / win.feet
+                                    reading: win.acDrive ? qsTr("fixed") : qsTr("%1 ft/s³").arg(win.number(value * win.feet, 1))
+                                    onMoved: backend.setJerk(value)
+                                }
                             }
                         }
 
@@ -465,14 +512,20 @@ ApplicationWindow {
                                     brakeSlider.value = backend.brakeWear
                                     tearSlider.value = backend.wear
                                     speedSlider.value = backend.ratedSpeed
+                                    accelSlider.value = backend.acceleration
+                                    decelSlider.value = backend.deceleration
+                                    jerkSlider.value = backend.jerk
                                 }
                             }
                             Component.onCompleted: {
                                 loadSlider.value = backend.extraLoad
                                 wearSlider.value = backend.ropeWear
-                                    brakeSlider.value = backend.brakeWear
-                                    tearSlider.value = backend.wear
+                                brakeSlider.value = backend.brakeWear
+                                tearSlider.value = backend.wear
                                 speedSlider.value = backend.ratedSpeed
+                                accelSlider.value = backend.acceleration
+                                decelSlider.value = backend.deceleration
+                                jerkSlider.value = backend.jerk
                             }
                         }
 
@@ -774,6 +827,9 @@ ApplicationWindow {
                     { keys: "B", action: qsTr("Random breakdowns on or off") },
                     { keys: "K", action: qsTr("Repair a breakdown") },
                     { keys: ".  ,", action: qsTr("Rated speed up or down, 25 ft/min") },
+                    { keys: "U  Shift+U", action: qsTr("More or less acceleration") },
+                    { keys: "D  Shift+D", action: qsTr("More or less deceleration") },
+                    { keys: "J  Shift+J", action: qsTr("More or less jerk") },
                     { keys: "F", action: qsTr("Replace the main fuses") },
                     { keys: "E", action: qsTr("Reset the motor overload relay") },
                     { keys: "R", action: qsTr("Reset the governor") },
@@ -1411,6 +1467,7 @@ ApplicationWindow {
         property alias from: slider.from
         property alias to: slider.to
         property alias stepSize: slider.stepSize
+        property string hint
         signal moved()
         Layout.fillWidth: true
         spacing: 6
@@ -1423,10 +1480,14 @@ ApplicationWindow {
         Slider {
             id: slider
             Layout.fillWidth: true
-            implicitHeight: 36
+            implicitHeight: 30
             focusPolicy: Qt.NoFocus
             from: 0
             onMoved: sliderLine.moved()
+            hoverEnabled: true
+            ToolTip.visible: hovered && sliderLine.hint !== ""
+            ToolTip.delay: 400
+            ToolTip.text: sliderLine.hint
         }
         Label {
             Layout.preferredWidth: 72
