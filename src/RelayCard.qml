@@ -7,6 +7,8 @@ import QtQuick.Controls.Material
 // two, the relay is timing: the coil is on and the armature hasn't followed
 // yet, or the other way round. A click puts a hand on the armature: held in
 // against the pole face, or (right click) wedged out, whatever the coil does.
+// A coil that has burnt out is drawn charred: energised or not, it no longer
+// pulls the armature in.
 Item {
     id: card
     property string name
@@ -16,6 +18,7 @@ Item {
     property bool compact: false
     property bool tiny: false
     property int forced: 0
+    property bool burnt: false
     signal force(int how)
 
     implicitWidth: tiny ? 30 : compact ? 38 : 50
@@ -25,8 +28,8 @@ Item {
         anchors.fill: parent
         radius: Math.min(4, theme.radius)
         color: card.picked ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.14) : "transparent"
-        border.color: card.forced !== 0 ? theme.colors.red : card.picked ? theme.accent : theme.colors.selection
-        border.width: card.forced !== 0 ? 2 : 1
+        border.color: card.forced !== 0 || card.burnt ? theme.colors.red : card.picked ? theme.accent : theme.colors.selection
+        border.width: card.forced !== 0 || card.burnt ? 2 : 1
     }
     // A hand on the armature: a wedge holding it in, or one keeping it out.
     Rectangle {
@@ -48,8 +51,8 @@ Item {
         width: card.tiny ? 7 : card.compact ? 10 : 14
         height: card.tiny ? 10 : card.compact ? 14 : 24
         radius: 2
-        color: card.coil ? theme.colors.orange : "transparent"
-        border.color: card.coil ? theme.colors.orange : theme.colors.muted
+        color: card.burnt ? Qt.darker(theme.colors.red, 1.6) : card.coil ? theme.colors.orange : "transparent"
+        border.color: card.burnt ? theme.colors.red : card.coil ? theme.colors.orange : theme.colors.muted
         Column {
             anchors.centerIn: parent
             spacing: 2
@@ -62,6 +65,16 @@ Item {
                 }
             }
         }
+    }
+
+    // Burnt out: a cross over the charred coil.
+    Text {
+        visible: card.burnt
+        anchors.centerIn: coilShape
+        text: "✕"
+        font.pixelSize: card.tiny ? 8 : 11
+        font.bold: true
+        color: theme.colors.red
     }
 
     // The armature, hinged at its foot, and the contact it carries.
@@ -116,5 +129,6 @@ Item {
     ToolTip.delay: 300
     ToolTip.text: card.forced > 0 ? card.description + "\n" + qsTr("Held in by hand. Click to let go.")
                   : card.forced < 0 ? card.description + "\n" + qsTr("Wedged out by hand. Right-click to let go.")
+                  : card.burnt ? card.description + "\n" + qsTr("Its coil has burnt out. Repair it from the machine room.")
                   : card.description
 }

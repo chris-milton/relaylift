@@ -34,7 +34,7 @@ ApplicationWindow {
     readonly property int duplexWidth: 2440
     // Feet per minute, the way these machines were rated.
     readonly property real fpm: 196.85
-    readonly property bool acDrive: backend.driveKind === "ac" || backend.driveKind === "ac1"
+    readonly property bool acDrive: backend.driveKind === "ac"
     // The car station's buttons: up to ten floors in rows of five, then in
     // three rows as the building grows, narrower and lower to fit.
     readonly property int stationColumns: backend.floors <= 10 ? 5 : backend.floors <= 12 ? 6 : Math.ceil(backend.floors / 3)
@@ -52,13 +52,23 @@ ApplicationWindow {
         return false
     }
 
+    // The top row's panels: the machine, load and wear, and the machine room.
+    readonly property int topHeight: 214
+
+    function faultText(fault) {
+        switch (fault.kind) {
+        case "lock": return qsTr("door lock not making")
+        case "coil": return qsTr("%1 coil burnt out").arg(fault.relay)
+        case "brake": return qsTr("brake dragging")
+        }
+        return ""
+    }
+
     function machineName(id) {
         switch (id) {
         case "otis": return qsTr("Otis, 1950s")
         case "westinghouse": return qsTr("Westinghouse, 1960s")
         case "ac": return qsTr("Two-speed AC")
-        case "westinghouse30": return qsTr("Westinghouse, 1930s")
-        case "otis1910": return qsTr("Otis, 1910s")
         }
         return id
     }
@@ -67,8 +77,6 @@ ApplicationWindow {
         case "otis": return qsTr("Tape-driven selector with a motor-driven advancer; Ward-Leonard drive with three accelerating contactors, notched back down by the selector; inductor leveling and releveling.")
         case "westinghouse": return qsTr("Selsyn-driven selector whose advance carriage is caught by a stop pawl, the closing gap shaping a smooth slowdown; regulated generator drive.")
         case "ac": return qsTr("No MG set: a two-speed AC motor, slowed and stopped by hoistway cams, with floor relays notched on by the cams. No releveling.")
-        case "otis1910": return qsTr("Drum floor controller: a chain from the hoisting drum turns a shaft of narrow drums, one for each floor; a call lets its floor's brush down, and the brush dropping into its drum's notch stops the car. Single-speed AC motor, no slowdown and no leveling.")
-        case "westinghouse30": return qsTr("Chain-driven selector: two carriages on the ends of one chain, stepped a floor at a time by a selector motor whenever an inductor on the car top passes a plate in the hoistway; Ward-Leonard drive with three accelerating contactors; inductor leveling, no releveling.")
         }
         return ""
     }
@@ -113,12 +121,6 @@ ApplicationWindow {
         case "SD": return backend.selectorKind === "cams"
                    ? qsTr("Slowdown relay: the car-top switch met the slowdown cam of a floor with a call; transfers to the slow winding")
                    : qsTr("Slowdown relay: the crosshead's cam reached the floor bar's slowdown contact; starts notching the accelerating contactors out")
-        case "SM": return qsTr("Selector motor relay: turns the chain sprocket to step both carriages on one floor, and stops with them squarely on it")
-        case "NU": return qsTr("Up notching inductor relay: the car-top inductor passed the up plate a slowdown distance short of the selector's floor, with no call there; steps the selector on")
-        case "ND": return qsTr("Down notching inductor relay: the car-top inductor passed the down plate a slowdown distance short of the selector's floor, with no call there; steps the selector on")
-        case "Y": return qsTr("Up stopping relay: the up carriage's fingers found a call on its floor; holds the selector there and readies the slowdown inductor")
-        case "Z": return qsTr("Down stopping relay: the down carriage's fingers found a call on its floor; holds the selector there and readies the slowdown inductor")
-        case "E": return qsTr("Slowdown inductor relay: with a stop set up, the car top passed the floor's plate; drops the accelerating contactors to bring the car to landing speed")
         case "UPL": return qsTr("Up pawl relay: projects the stop pawl to catch the next floor-stop unit going up")
         case "DPL": return qsTr("Down pawl relay: projects the stop pawl to catch the next floor-stop unit going down")
         case "LU": return qsTr("Up leveling inductor relay: the car is below the landing, inside the leveling zone")
@@ -157,6 +159,12 @@ ApplicationWindow {
     Shortcut { sequence: "-"; onActivated: backend.setExtraLoad(backend.extraLoad - 100) }
     Shortcut { sequence: "W"; onActivated: backend.setRopeWear(backend.ropeWear + 0.1) }
     Shortcut { sequence: "Shift+W"; onActivated: backend.setRopeWear(backend.ropeWear - 0.1) }
+    Shortcut { sequence: "L"; onActivated: backend.setBrakeWear(backend.brakeWear + 0.1) }
+    Shortcut { sequence: "Shift+L"; onActivated: backend.setBrakeWear(backend.brakeWear - 0.1) }
+    Shortcut { sequence: "Y"; onActivated: backend.setWear(backend.wear + 0.1) }
+    Shortcut { sequence: "Shift+Y"; onActivated: backend.setWear(backend.wear - 0.1) }
+    Shortcut { sequence: "B"; onActivated: backend.toggleBreakdowns() }
+    Shortcut { sequence: "K"; onActivated: backend.repair() }
     Shortcut { sequence: "."; onActivated: backend.setRatedSpeed(backend.ratedSpeed + 25 / win.fpm) }
     Shortcut { sequence: ","; onActivated: backend.setRatedSpeed(backend.ratedSpeed - 25 / win.fpm) }
     Shortcut { sequence: "F"; onActivated: backend.replaceFuses() }
@@ -317,7 +325,7 @@ ApplicationWindow {
                             title: qsTr("Machine")
                             Layout.fillWidth: true
                             Layout.minimumWidth: 330
-                            Layout.preferredHeight: 176
+                            Layout.preferredHeight: win.topHeight
 
                             ColumnLayout {
                                 anchors.fill: parent
@@ -357,6 +365,12 @@ ApplicationWindow {
                                         onClicked: backend.togglePassengers()
                                     }
                                     Toggle {
+                                        objectName: "breakdowns"
+                                        text: qsTr("Breakdowns")
+                                        on: backend.breakdowns
+                                        onClicked: backend.toggleBreakdowns()
+                                    }
+                                    Toggle {
                                         objectName: "sound"
                                         text: backend.soundWorks ? qsTr("Sound") : qsTr("No sound device")
                                         on: backend.soundOn && backend.soundWorks
@@ -377,9 +391,9 @@ ApplicationWindow {
                         }
 
                         Panel {
-                            title: backend.carCount > 1 ? qsTr("Load and ropes, car %1").arg(win.carLetter(backend.selectedCar)) : qsTr("Load and ropes")
+                            title: backend.carCount > 1 ? qsTr("Load and wear, car %1").arg(win.carLetter(backend.selectedCar)) : qsTr("Load and wear")
                             Layout.preferredWidth: 290
-                            Layout.preferredHeight: 176
+                            Layout.preferredHeight: win.topHeight
 
                             ColumnLayout {
                                 anchors.fill: parent
@@ -401,6 +415,24 @@ ApplicationWindow {
                                     stepSize: 0.05
                                     reading: qsTr("%1 %").arg(win.number(value * 100))
                                     onMoved: backend.setRopeWear(value)
+                                }
+                                SliderLine {
+                                    id: brakeSlider
+                                    objectName: "brakeSlider"
+                                    label: qsTr("Brake wear")
+                                    to: 1
+                                    stepSize: 0.05
+                                    reading: qsTr("%1 %").arg(win.number(value * 100))
+                                    onMoved: backend.setBrakeWear(value)
+                                }
+                                SliderLine {
+                                    id: tearSlider
+                                    objectName: "tearSlider"
+                                    label: qsTr("Wear and tear")
+                                    to: 1
+                                    stepSize: 0.05
+                                    reading: qsTr("%1 %").arg(win.number(value * 100))
+                                    onMoved: backend.setWear(value)
                                 }
                                 RowLayout {
                                     Layout.fillWidth: true
@@ -430,12 +462,16 @@ ApplicationWindow {
                                 function panelsFollow() {
                                     loadSlider.value = backend.extraLoad
                                     wearSlider.value = backend.ropeWear
+                                    brakeSlider.value = backend.brakeWear
+                                    tearSlider.value = backend.wear
                                     speedSlider.value = backend.ratedSpeed
                                 }
                             }
                             Component.onCompleted: {
                                 loadSlider.value = backend.extraLoad
                                 wearSlider.value = backend.ropeWear
+                                    brakeSlider.value = backend.brakeWear
+                                    tearSlider.value = backend.wear
                                 speedSlider.value = backend.ratedSpeed
                             }
                         }
@@ -444,7 +480,7 @@ ApplicationWindow {
                             objectName: "machineRoom"
                             title: qsTr("Machine room")
                             Layout.preferredWidth: 300
-                            Layout.preferredHeight: 176
+                            Layout.preferredHeight: win.topHeight
 
                             ColumnLayout {
                                 anchors.fill: parent
@@ -492,6 +528,16 @@ ApplicationWindow {
                                     value: backend.finalLimit ? qsTr("open") : qsTr("made")
                                     fault: backend.finalLimit
                                     action: ""
+                                }
+                                FaultLine {
+                                    objectName: "breakdownLine"
+                                    label: qsTr("Breakdown")
+                                    value: backend.faults.length > 0 ? backend.faults.map(win.faultText).join(", ") : qsTr("none")
+                                    fault: backend.faults.length > 0
+                                    action: qsTr("Repair")
+                                    actionName: "repair"
+                                    hint: backend.faults.length > 0 ? backend.faults.map(win.faultText).join(", ") : ""
+                                    onTriggered: backend.repair()
                                 }
                             }
                         }
@@ -723,6 +769,10 @@ ApplicationWindow {
                     { keys: "↑  ↓", action: qsTr("Hold to run on inspection") },
                     { keys: "+  −", action: qsTr("More or less freight, 100 kg") },
                     { keys: "W  Shift+W", action: qsTr("More or less rope wear") },
+                    { keys: "L  Shift+L", action: qsTr("More or less brake wear") },
+                    { keys: "Y  Shift+Y", action: qsTr("More or less wear and tear") },
+                    { keys: "B", action: qsTr("Random breakdowns on or off") },
+                    { keys: "K", action: qsTr("Repair a breakdown") },
                     { keys: ".  ,", action: qsTr("Rated speed up or down, 25 ft/min") },
                     { keys: "F", action: qsTr("Replace the main fuses") },
                     { keys: "E", action: qsTr("Reset the motor overload relay") },
@@ -762,7 +812,7 @@ ApplicationWindow {
         required property var car
         readonly property string kind: backend.selectorKind
         title: {
-            const title = kind === "cams" ? qsTr("Hoistway cams") : kind === "drum" ? qsTr("Floor controller") : qsTr("Floor selector")
+            const title = kind === "cams" ? qsTr("Hoistway cams") : qsTr("Floor selector")
             return backend.carCount > 1 ? qsTr("%1, car %2").arg(title).arg(win.carLetter(car.index)) : title
         }
         marked: backend.carCount > 1 && car.selected
@@ -787,27 +837,19 @@ ApplicationWindow {
                       ? qsTr("Tape-driven, to scale. The advancer runs ahead to the next floor the car can still stop at.")
                       : backend.selectorKind === "selsyn"
                         ? qsTr("Driven by a selsyn. The advance carriage leads by a slowdown distance; a pawl catches it at the stopping floor.")
-                        : backend.selectorKind === "drum"
-                          ? qsTr("Drums turned by chain from the hoisting drum; a call lets its brush down, and the brush stops the car at its drum's notch.")
-                        : backend.selectorKind === "chain"
-                          ? qsTr("Chain-driven, notched a floor at a time by car-top inductors passing the plates on the wall.")
-                          : qsTr("Cams on the hoistway wall work a car-top switch; floor relays remember the floor ahead.")
+                        : qsTr("Cams on the hoistway wall work a car-top switch; floor relays remember the floor ahead.")
             }
             Loader {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 sourceComponent: selectorPanel.kind === "tape" ? tapeSelector
-                                 : selectorPanel.kind === "selsyn" ? selsynSelector
-                                 : selectorPanel.kind === "chain" ? chainSelector
-                                 : selectorPanel.kind === "drum" ? drumSelector : camSelector
+                                 : selectorPanel.kind === "selsyn" ? selsynSelector : camSelector
             }
         }
 
         Component { id: tapeSelector; TapeSelector { car: selectorPanel.car } }
         Component { id: selsynSelector; SelsynSelector { car: selectorPanel.car } }
         Component { id: camSelector; CamSelector { car: selectorPanel.car } }
-        Component { id: chainSelector; ChainSelector { car: selectorPanel.car } }
-        Component { id: drumSelector; DrumSelector { car: selectorPanel.car } }
     }
 
     // One car's drive, car station and relay panel. With two cars the window
@@ -826,8 +868,7 @@ ApplicationWindow {
 
 
             Panel {
-                title: controls.titled(backend.driveKind === "ac" ? qsTr("Two-speed AC drive")
-                       : backend.driveKind === "ac1" ? qsTr("Single-speed AC drive") : qsTr("Motor-generator drive"))
+                title: controls.titled(backend.driveKind === "ac" ? qsTr("Two-speed AC drive") : qsTr("Motor-generator drive"))
                 marked: controls.marked
                 Layout.fillWidth: true
                 Layout.minimumWidth: 420
@@ -847,11 +888,9 @@ ApplicationWindow {
                     }
                     DialMeter {
                         visible: win.acDrive
-                        // The single-speed motor is across the line or off.
-                        readonly property bool across: backend.driveKind === "ac1" && controls.picked("BK")
                         label: qsTr("Winding")
-                        value: controls.picked("F") || across ? 1 : controls.picked("S") ? 0.25 : 0
-                        reading: across ? qsTr("on the line") : controls.picked("F") ? qsTr("fast") : controls.picked("S") ? qsTr("slow") : qsTr("off")
+                        value: controls.picked("F") ? 1 : controls.picked("S") ? 0.25 : 0
+                        reading: controls.picked("F") ? qsTr("fast") : controls.picked("S") ? qsTr("slow") : qsTr("off")
                     }
                     DialMeter {
                         label: qsTr("Car")
@@ -1019,7 +1058,7 @@ ApplicationWindow {
                     delegate: Column {
                         id: group
                         required property var modelData
-                        // The drum controller has no selector relays: no empty heading.
+                        // A group with no relays on this machine gets no empty heading.
                         visible: controls.car.relays.some(relay => relay.group === modelData.key)
                         spacing: 4
                         Label {
@@ -1048,6 +1087,7 @@ ApplicationWindow {
                                     coil: controls.car.relayCoil[index] === true
                                     picked: controls.car.relayPicked[index] === true
                                     forced: controls.car.relayForced[index] || 0
+                                    burnt: controls.car.relayBurnt[index] === true
                                     onForce: how => controls.car.forceRelay(index, how)
                                 }
                             }

@@ -2,7 +2,7 @@
 
 ![Relay Lift running a duplex of Otis cars](docs/screenshot.png)
 
-A simulation of vintage relay-logic passenger elevators, the kind Otis and Westinghouse installed from the 1940s to the 1960s, along with the two-speed AC car that small builders put into low buildings, a 1930s Westinghouse, and one of Otis's first automatic push-button cars. Every relay has its own coil, pickup time and dropout time, and the drive, brake, doors and selector react only to relay contacts. You watch the controller sequence a trip one relay at a time, then slow the clock down to see why. You can load the car past its rating and watch the fuses blow, wear its ropes, add a second car under a relay dispatcher, run the car by hand on inspection, push relays in or wedge them out with a click, and listen to the machine room.
+A simulation of vintage relay-logic passenger elevators, the kind Otis and Westinghouse installed from the 1940s to the 1960s, along with the two-speed AC car that small builders put into low buildings. Every relay has its own coil, pickup time and dropout time, and the drive, brake, doors and selector react only to relay contacts. You watch the controller sequence a trip one relay at a time, then slow the clock down to see why. You can load the car past its rating and watch the fuses blow, wear its ropes, brake and gearing until it misses its floors and relevels, let it break down at random, add a second car under a relay dispatcher, run the car by hand on inspection, push relays in or wedge them out with a click, and listen to the machine room.
 
 ## The machines
 
@@ -15,13 +15,6 @@ Pick one with `M` or the Machine list.
 - **Westinghouse, 1960s.** Built for 10 floors, 200–700 ft/min (500 as built), regulated generator drive.
   - **Selector.** Modelled on Savage's US 3,160,232: a self-synchronous motor drives the synchronous carriage in step with the car. The advance carriage leads it by a slowdown distance on a lost-motion coupling.
   - **Stopping.** A pawl relay (UPL, DPL) projects a pawl that catches the floor-stop unit of the floor where the car is to stop. The gap closing between the two carriages brings the speed pattern down smoothly, with no steps.
-- **Westinghouse, 1930s.** Built for 8 floors, 100–400 ft/min (300 as built), Ward-Leonard drive.
-  - **Selector.** After Eames's US 2,057,480: two carriages hang on the ends of one chain over a sprocket, the up carriage rising as the down carriage falls, their fingers bearing on a bank of segments for every floor (the down bank reads top to bottom). The patent drives the chain continuously from a telemotor; this one is the later notched kind, standing still until the doors are closed and locked: a plate in the hoistway a slowdown distance short of each floor trips an inductor switch on the car top (NU going up, ND going down), and the selector motor (SM) steps both carriages on one floor.
-  - **Stopping.** A carriage that finds a call on its floor picks up the stopping relay (Y up, Z down), which opens the notching circuit; at that floor's plate the slowdown inductor (E) drops the car to landing speed, and the leveling inductors bring it in.
-  - **No releveling.**
-- **Otis, 1910s.** Built for 6 floors, 50–150 ft/min (100 as built), a single-speed induction motor thrown across the line by the reversing switch.
-  - **Floor controller.** After Sundh's US 848,405: a chain from the hoisting drum's shaft turns, through a worm, a shaft of narrow drums, one for each floor, half a turn over the whole travel. Each drum has a ring for up travel and one for down, with a brush over each. A call lets its floor's brush down onto the ring, and the reversing switch holds in through the brushes that are down.
-  - **Stopping.** Where a ring has an insulated notch, the brush drops in, the holding circuit opens, and the car stops on its brake from full speed. There is no slowdown, no leveling and no releveling: the car stops where the brake puts it, a few centimetres off empty and as much as 20 loaded at its top speed, and its doors open anyway. A short run can't correct that, since the car can't stop within less than its stopping distance. The patents describe single automatic push-button control, one call at a time; here it collects calls like the others.
 - **Two-speed AC.** Built for 6 floors, 50–200 ft/min (150 as built), a two-speed induction motor with no MG set.
   - **Selector.** There is no selector machine. Cams in the hoistway work a car-top switch, and a row of floor relays (1FL…) remembers which floor the car is bound for.
   - **Stopping.** The slowdown cam transfers the motor from its fast winding (F) to its slow one (S), and the stop cam sets the brake.
@@ -42,6 +35,19 @@ The `−` and `+` beside the Hoistway title (`PgDn` and `PgUp`) build the shaft 
 - **Ropes.** The hoist ropes stretch with the load and with the length of rope below the sheave. Worn ropes stretch more, bounce longer, and with a heavy unbalance creep against the brake.
   - On the two MG cars, a car left off the sill by stretch is releveled (RL) after a moment to settle, with its doors open.
   - On the AC cars, it is left where it is.
+- **Wear.** Three sliders in the Load and wear panel age the selected car:
+  - **Rope wear** (`W`) is the stretch and creep above.
+  - **Brake wear** (`L`): glazed linings grip late and weakly. The car slides past the sill as the brake sets, and a heavy unbalance creeps against the shoes while it stands, the brake lamp showing it slipping.
+  - **Wear and tear** (`Y`): worn gearing and sheave grooves let the car settle off the sill once the brake holds it, and past about 70 % the ropes slip in the grooves under a heavy unbalance. Worn contacts and dried dashpots make every relay slower to pick up and drop out.
+  - On the MG cars, a car left off the floor by either is brought back by the releveling relay (RL), so a worn car visibly hunts at its landings. The AC car stays where it stopped.
+- **Breakdowns.** With Breakdowns on (`B`), parts fail at random, and the more worn the car, the more often. The rates are compressed so something happens within minutes rather than months: about one run in 200 fails on a new car, one in 15 on a worn-out one.
+  - **A burnt-out coil.** One relay's coil stops pulling in (an accelerating contactor, the generator field relay, the advancer motor, a leveling inductor, or a car call relay), drawn charred on its card. The car carries on as well as the controller lets it: a slow run, a button that won't register, a car that won't level.
+  - **A dragging brake.** The shoes don't lift clear. The motor works against them and heats until the overload relay trips.
+  - **A blown fuse.** An old link lets go, and the controller goes dead.
+  - **A governor switch** that opens on its own, stopping the car until it is reset.
+  - **A door lock that won't make.** The doors close, but the lock contact (DL) stays open; after a few seconds the doors reopen and try again, as many times as it takes.
+  - The Breakdown line in the machine room says what has failed. **Repair** (`K`) puts the parts right; fuses, the overload relay and the governor are reset on their own lines.
+  - A car left dead creeps on its brake. If it creeps out of its door zone it forgets the open request and runs to a floor once it is put right; if it creeps onto a final limit, back it off on inspection.
 - **Two cars and a dispatcher.** With a second car (`G`), a dispatcher relay panel shares out the hall calls:
   - In-service relays (ISA, ISB) say which cars it may use. A car on inspection, stopped, or with its safety string open drops out, and its calls are thrown over to the other car, as in Watson's US 2,284,113.
   - Each hall call is given to one car by an assignment relay (A3U, B5D…), chosen on the time to reach it and the stops on the way, the nearest car in the right direction, as Westinghouse described in 1933. A call stays with its car once given.
@@ -57,7 +63,7 @@ The `−` and `+` beside the Hoistway title (`PgDn` and `PgUp`) build the shaft 
   - **The motor overload relay** (`E`) trips on a long one, and resets only once it has cooled.
   - **The overspeed governor** (`R`) opens its switch at 115 % of rated speed, and grips its rope a little faster still, going down, setting the car safeties. Reset the governor and the car safety switch (`X`), then run the car up on inspection to pull the safeties free.
   - **Final limits** open if the car overtravels a terminal landing. Inspection can back it off.
-- **Inspection.** The car-top inspection switch (`I`) cuts out automatic operation, car calls and the doors. The car then moves only while UP or DOWN is held (the arrow keys, or the buttons on the car station), at inspection speed, half the rated speed and never more than 150 ft/min (the 1910s Otis has only one speed, so it runs at its rated speed).
+- **Inspection.** The car-top inspection switch (`I`) cuts out automatic operation, car calls and the doors. The car then moves only while UP or DOWN is held (the arrow keys, or the buttons on the car station), at inspection speed, half the rated speed and never more than 150 ft/min.
 - **Your hands on the relays.** Click a relay to hold its armature in by hand, right-click to wedge it out, as a mechanic does with a screwdriver; click again to let go, or `H` to let go of all of them. The rest of the controller then does whatever those contacts tell it, sensible or not.
 
 - **The position indicator** is wired through the selector, as the real ones were: it lights the floor the selector's carriage is passing, so in a run it reads the floor ahead the car can still stop at. It steps through the floors one at a time and never skips one, however fast the car runs.
@@ -70,8 +76,6 @@ Hover any relay to see what it does. The Sequence panel logs every relay as it p
 - **Otis.** The tape-driven selector and advancer: Otis wiring diagrams C-985B and C-1015B, and patents US 2,271,998 and US 2,247,955.
 - **Westinghouse.** The selsyn selector, advance carriage and pawl: US 3,160,232. The pattern drive and leveling: US 2,414,562 and US 3,902,572.
 - **Two-speed AC.** The car's cams, floor relays and stopping accuracy: Nidec MCE's notes on two-speed AC control, and an excerpt from Wiley's *Essentials of Elevatoring*.
-- **Otis, 1910s.** The chain-driven drum floor controller, its brushes let down by floor relays and the half turn over the travel: Sundh, US 848,405 (filed 1905). An up and a down stopping contact for each floor, each set on its own: Sundh, US 998,653 (filed 1907), whose controller is a carriage on a screw rather than drums. The separate up and down rings, the notch a stopping distance short of the floor, and the brushes dropping for hall calls the car's way are my reading of the two together.
-- **Westinghouse, 1930s.** The two chain-hung carriages, their segments, the stopping relays Y and Z and the slowdown inductor E: Eames, US 2,057,480 (filed 1933). The notching of the chain a floor at a time by car-top inductors and hoistway plates follows one seen in service; the patent itself drives the chain from a telemotor.
 - **The stepped slowdown.** Dunn, US 2,271,998: selector switches close the accelerating contactors in turn and open them in reverse on the slowdown.
 - **Group dispatching.** Watson, US 2,284,113 (throw-over relays); Glaser, US 3,412,826 (the free and parked cars); Gina Barney's history of lift traffic control (Westinghouse's 1933 nearest-car rule).
 - **Governors and safeties.** California Code of Regulations Title 8, §3036, and the governor rules it follows: the switch opens before the jaws, stays open until reset by hand, and slow cars have a minimum tripping speed. Car-top inspection stations: constant-pressure buttons and an inspection speed of at most 150 ft/min.
@@ -93,6 +97,10 @@ Distances, speeds and timings are representative, not taken from one installatio
 | `↑` / `↓` (held) | Run up or down on inspection |
 | `+` / `−` | More or less freight, 100 kg |
 | `W` / `Shift+W` | More or less rope wear |
+| `L` / `Shift+L` | More or less brake wear |
+| `Y` / `Shift+Y` | More or less wear and tear |
+| `B` | Random breakdowns on or off |
+| `K` | Repair a breakdown |
 | `.` / `,` | Rated speed up or down, 25 ft/min |
 | `F` | Replace the main fuses |
 | `E` | Reset the motor overload relay |

@@ -57,18 +57,13 @@ QVariantList CarView::floorRelays() const { return m_backend->m_floorRelays[m_in
 QVariantList CarView::relayPicked() const { return m_backend->m_picked[m_index]; }
 QVariantList CarView::relayCoil() const { return m_backend->m_coil[m_index]; }
 QVariantList CarView::relayForced() const { return m_backend->m_forced[m_index]; }
+QVariantList CarView::relayBurnt() const { return m_backend->m_burnt[m_index]; }
 
 double CarView::sillError() const {
     const double h = m_backend->floorHeight();
     return position() - std::round(position() / h) * h;
 }
 
-QVariantList CarView::drumBrushes() const {
-    QVariantList list;
-    for (int f = 0; f < m_backend->floors(); ++f)
-        list.append(QVariantMap{{"up", car().brushDown(f, 1)}, {"down", car().brushDown(f, -1)}});
-    return list;
-}
 
 void CarView::select() { m_backend->selectCar(m_index); }
 void CarView::carCall(int floor) { select(); m_backend->carCallOn(m_index, floor); }
@@ -106,7 +101,6 @@ QString Backend::driveKind() const {
     case DriveKind::WardLeonard: return "wardleonard";
     case DriveKind::Pattern: return "pattern";
     case DriveKind::AcTwoSpeed: return "ac";
-    case DriveKind::AcSingleSpeed: return "ac1";
     }
     return "";
 }
@@ -116,8 +110,6 @@ QString Backend::selectorKind() const {
     case SelectorKind::TapeAdvancer: return "tape";
     case SelectorKind::SelsynPawl: return "selsyn";
     case SelectorKind::HoistwayCams: return "cams";
-    case SelectorKind::ChainNotching: return "chain";
-    case SelectorKind::DrumController: return "drum";
     }
     return "";
 }
@@ -157,7 +149,6 @@ QVariantList Backend::carIndicators() const {
     return list;
 }
 
-QVariantList Backend::drumBrushes() const { return static_cast<CarView *>(m_carViews[m_selected])->drumBrushes(); }
 
 QVariantList Backend::carDirections() const {
     QVariantList list;
@@ -302,6 +293,44 @@ void Backend::setRopeWear(double wear) {
     car().setRopeWear(m_ropeWear[m_selected]);
     wake();
     emit controlsChanged();
+}
+
+void Backend::setBrakeWear(double wear) {
+    m_brakeWear[m_selected] = std::clamp(wear, 0.0, 1.0);
+    car().setBrakeWear(m_brakeWear[m_selected]);
+    wake();
+    emit controlsChanged();
+}
+
+void Backend::setWear(double wear) {
+    m_wear[m_selected] = std::clamp(wear, 0.0, 1.0);
+    car().setWear(m_wear[m_selected]);
+    wake();
+    emit controlsChanged();
+}
+
+void Backend::toggleBreakdowns() {
+    m_group.setBreakdowns(!m_group.breakdowns());
+    emit controlsChanged();
+}
+
+void Backend::repair() {
+    if (car().repair()) {
+        wake();
+        publish();
+    }
+}
+
+QVariantList Backend::faults() const {
+    QVariantList list;
+    const Elevator &e = car();
+    if (e.doorLockFault())
+        list.append(QVariantMap{{"kind", "lock"}});
+    if (e.burntRelay() >= 0)
+        list.append(QVariantMap{{"kind", "coil"}, {"relay", QString::fromStdString(e.bank().relays()[e.burntRelay()].name)}});
+    if (e.brakeDragging())
+        list.append(QVariantMap{{"kind", "brake"}});
+    return list;
 }
 
 void Backend::togglePassengers() {
@@ -452,6 +481,8 @@ void Backend::rebuild() {
     for (int c = 0; c < m_group.carCount(); ++c) {
         m_group.car(c).setExtraLoad(m_extraLoad[c]);
         m_group.car(c).setRopeWear(m_ropeWear[c]);
+        m_group.car(c).setBrakeWear(m_brakeWear[c]);
+        m_group.car(c).setWear(m_wear[c]);
     }
     for (int c = 0; c < 2; ++c)
         m_relays[c] = c < m_group.carCount() ? describe(m_group.car(c).bank()) : QVariantList{};
@@ -478,6 +509,7 @@ void Backend::rebuild() {
         m_picked[c].clear();
         m_coil[c].clear();
         m_forced[c].clear();
+        m_burnt[c].clear();
         for (int f = 0; c < m_group.carCount() && f < floors(); ++f) {
             m_carCallRelays[c].append(m_group.car(c).carCallRelay(f));
             m_floorRelays[c].append(m_group.car(c).floorRelay(f));
@@ -515,13 +547,14 @@ void Backend::publish() {
     }
     sound(events);
 
-    std::array<QVariantList, 2> picked, coil, forced;
+    std::array<QVariantList, 2> picked, coil, forced, burnt;
     QVariantList groupPicked, groupCoil, groupForced;
     for (int c = 0; c < m_group.carCount(); ++c) {
         for (const auto &relay : m_group.car(c).bank().relays()) {
             picked[c].append(relay.picked);
             coil[c].append(relay.coil);
             forced[c].append(relay.forced);
+            burnt[c].append(relay.burnt);
         }
     }
     for (const auto &relay : m_group.bank().relays()) {
@@ -529,11 +562,12 @@ void Backend::publish() {
         groupCoil.append(relay.coil);
         groupForced.append(relay.forced);
     }
-    if (picked != m_picked || coil != m_coil || forced != m_forced || groupPicked != m_groupPicked
+    if (picked != m_picked || coil != m_coil || forced != m_forced || burnt != m_burnt || groupPicked != m_groupPicked
         || groupCoil != m_groupCoil || groupForced != m_groupForced) {
         m_picked = picked;
         m_coil = coil;
         m_forced = forced;
+        m_burnt = burnt;
         m_groupPicked = groupPicked;
         m_groupCoil = groupCoil;
         m_groupForced = groupForced;

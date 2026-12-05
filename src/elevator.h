@@ -15,9 +15,7 @@
 // (a Ward-Leonard motor-generator set with stepped field control, one with a
 // regulated pattern, or a two-speed AC motor), and the floor selector (Otis's
 // tape-driven selector with its advancer, Westinghouse's self-synchronous
-// selector with a lost-motion advance carriage and stop pawls, Westinghouse's
-// earlier chain-driven carriages notched a floor at a time by inductors on
-// the car, Otis's still earlier chain-driven drum floor controller, or plain
+// selector with a lost-motion advance carriage and stop pawls, or plain
 // hoistway cams and floor relays).
 //
 // Every coil is a boolean rung computed from relay contacts and the switches
@@ -27,15 +25,19 @@
 // paid out, and more so as they wear. The hoist motor has only so much
 // torque, the brake only so much grip, and the fuses, the motor's overload
 // relay and the overspeed governor are there for when a load asks for more:
-// they trip, and stay tripped until someone resets them by hand.
+// they trip, and stay tripped until someone resets them by hand. Brakes,
+// gears, sheave grooves and relays wear, and with breakdowns on, parts fail
+// now and then as they did in service, more often the more worn the machine.
+
+class Group;
 
 constexpr int MaxFloors = 20;
 constexpr int MinFloors = 2;
 constexpr double Gravity = 9.81;
 constexpr double PassengerMass = 75.0;
 
-enum class DriveKind { WardLeonard, Pattern, AcTwoSpeed, AcSingleSpeed };
-enum class SelectorKind { TapeAdvancer, SelsynPawl, HoistwayCams, ChainNotching, DrumController };
+enum class DriveKind { WardLeonard, Pattern, AcTwoSpeed };
+enum class SelectorKind { TapeAdvancer, SelsynPawl, HoistwayCams };
 
 struct Profile {
     std::string id;
@@ -72,6 +74,9 @@ struct Relay {
     int direction = 0; // a hall call or dispatcher relay's direction
     // Held in (1) or wedged out (-1) by hand, whatever its coil does.
     int forced = 0;
+    // Its coil burnt out: energised or not, the armature stays out (though
+    // a hand can still push it in).
+    bool burnt = false;
     bool coil = false;
     bool picked = false;
     double timer = 0;
@@ -106,22 +111,24 @@ public:
             m_relays[relay].coil = energised;
     }
     bool coilOn(int relay) const { return relay >= 0 && m_relays[relay].coil; }
+    // Worn armatures and pitted contacts: every relay slower to pick up and
+    // drop out by this factor.
+    void setSluggish(double factor) { m_sluggish = factor; }
     bool moving() const;
     const std::vector<Relay> &relays() const { return m_relays; }
     std::vector<Relay> &relays() { return m_relays; }
 
 private:
     std::vector<Relay> m_relays;
+    double m_sluggish = 1;
 };
-
-class Group;
 
 class Elevator {
 public:
     enum Role {
         SAF, OL, GOV, INS, GS, DL, MG, GR,
         UP, DP, U, D, BK, A1, A2, A3, FW, SW,
-        AM, ST, SD, UPL, DPL, NU, ND, SM, Y, Z, E, LU, LD, RL,
+        AM, ST, SD, UPL, DPL, LU, LD, RL,
         DO, DT, DC,
         RoleCount
     };
@@ -144,6 +151,26 @@ public:
     void setStopSwitch(bool run) { m_stopSwitch = run; }
     void setExtraLoad(double kg) { m_extraLoad = std::max(0.0, kg); }
     void setRopeWear(double wear) { m_ropeWear = std::clamp(wear, 0.0, 1.0); }
+    // The brake's linings, worn thin and glazed: they grip less, hold less
+    // standing, and the wider air gap lets the brake set late.
+    void setBrakeWear(double wear) { m_brakeWear = std::clamp(wear, 0.0, 1.0); }
+    // Everything else, with the years: backlash in the worm gear, worn
+    // relay armatures, worn sheave grooves, and parts nearer to failing.
+    void setWear(double wear);
+    double brakeWear() const { return m_brakeWear; }
+    double wear() const { return m_wear; }
+
+    // Breakdowns, with them turned on in the Group. The fuses and governor
+    // show their own; these need the mechanic.
+    bool doorLockFault() const { return m_lockFault; }
+    int burntRelay() const { return m_burntRelay; }
+    bool brakeDragging() const { return m_brakeDrag; }
+    bool brokenDown() const { return m_lockFault || m_burntRelay >= 0 || m_brakeDrag; }
+    bool repair();
+    enum class Fault { DoorLock, BurntCoil, BrakeDrag, Fuse, GovernorSwitch };
+    // One failure, as breakdowns make them (and the tests do); a burnt coil
+    // takes the relay to fail, or picks one.
+    void fail(Fault fault, int relay = -1);
     // The controller readjusted for another rated speed, selector and all;
     // it takes effect the next time the car stands.
     void setRatedSpeed(double v) { m_nextSpeed = std::clamp(v, m_profile.minSpeed, m_profile.maxSpeed); }
@@ -158,11 +185,7 @@ public:
     void setInspectionRun(int direction) { m_inspectionRun = direction; }
     bool inspection() const { return m_inspection; }
     int inspectionRun() const { return m_inspectionRun; }
-    // A single-speed motor has no slower speed to give: on inspection it
-    // runs at its rated speed, slow enough on such a car.
-    double inspectionSpeed() const {
-        return m_profile.drive == DriveKind::AcSingleSpeed ? m_speedRated : std::min(0.25, 0.5 * m_speedRated);
-    }
+    double inspectionSpeed() const { return std::min(0.25, 0.5 * m_speedRated); }
 
     // What protects the machine, and the hand resets each needs.
     bool fusesBlown() const { return m_fusesBlown; }
@@ -189,11 +212,6 @@ public:
     double door() const { return m_door; }
     double carriage() const { return m_carriage; } // metres, the advance carriage
     int advancerFloor() const { return m_advancer; }
-    // The drum floor controller's brush for this floor and direction, let
-    // down onto its ring because the car is to stop there.
-    bool brushDown(int floor, int direction) const {
-        return floor >= 0 && floor < MaxFloors && (direction > 0 ? m_brushUp[floor] : m_brushDown[floor]);
-    }
     // The floor the car position indicator lights. It is wired through the
     // selector's moving carriage, so it steps from floor to floor as the
     // carriage passes each one and never skips.
@@ -241,6 +259,9 @@ private:
     double movingMass() const;
     double gravityForce() const;
     void passengersAtFloor(double dt);
+    void breakDown();
+    void blowFuses();
+    bool chance(double probability);
     bool hallCallFor(int floor, int direction) const;
     bool callAt(int floor) const;
     bool callsBeyond(double position, int direction) const;
@@ -256,8 +277,6 @@ private:
     std::array<int, RoleCount> m_role{};
     std::array<int, MaxFloors> m_carCall{};
     std::array<int, MaxFloors> m_floorRelay{};
-    std::array<bool, MaxFloors> m_brushUp{};
-    std::array<bool, MaxFloors> m_brushDown{};
     std::vector<bool> m_latched;
 
     double m_sheave = 0;
@@ -301,6 +320,17 @@ private:
     double m_brakeSlip = 0;
     double m_extraLoad = 0;
     double m_ropeWear = 0;
+    double m_brakeWear = 0;
+    double m_wear = 0;
+    double m_brakeReleased = 10; // seconds since the brake contactor dropped
+    double m_settle = 0;        // backlash still to be taken up, m
+    bool m_settleArmed = false; // the last run was a normal one, under power
+    bool m_lockFault = false;
+    double m_lockWait = 0;      // doors shut, wanting to run, lock not made
+    double m_outOfZone = 0;     // a door open request, the car crept out of reach
+    int m_burntRelay = -1;
+    bool m_brakeDrag = false;
+    bool m_wasNormalRun = false;
     // Riders, by the floor each is going to.
     std::vector<int> m_riders;
     // Who steps in or out at this stop, one at a time.
@@ -352,6 +382,9 @@ public:
     bool parked(int car) const;
 
     void setPassengers(bool on) { m_passengers = on; }
+    // Parts failing in service now and then.
+    void setBreakdowns(bool on) { m_breakdowns = on; }
+    bool breakdowns() const { return m_breakdowns; }
     bool passengers() const { return m_passengers; }
     int waiting(int floor, int direction) const { return m_waiting[floor][direction > 0 ? 0 : 1]; }
     int takeWaiting(int floor, int direction);
@@ -395,6 +428,7 @@ private:
     std::array<std::array<bool, 2>, MaxFloors> m_unpressed{};
     std::array<double, 2> m_idleClock{};
     bool m_passengers = false;
+    bool m_breakdowns = false;
     double m_time = 0;
     double m_nextArrival = 0;
     std::mt19937 m_random;

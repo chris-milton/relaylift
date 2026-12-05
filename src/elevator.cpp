@@ -11,7 +11,6 @@ constexpr double RopeCompliance = 2.6e-8;   // m of stretch per newton per metre
 constexpr double MachineInertia = 800.0;    // kg, the sheave, motor armature and drum, at the ropes
 constexpr double FinalLimit = 0.15;         // m past a terminal landing
 constexpr double Buffer = 0.30;             // m past a terminal landing, where the car lands on the buffer
-constexpr double ChainStep = 2.2;          // floors a second the chain selector's motor steps
 constexpr double BrakeHold = 2.0;          // standing, the bedded-in shoes hold this many times what they stop
 // The governor trips at 125 % of rated speed, but never below 175 ft/min, as
 // the elevator codes have it for slow cars; its switch opens a little before.
@@ -40,10 +39,6 @@ const std::vector<Profile> &profiles() {
          1900, 0.45, 0.01, 2.0, true, 1.02, 3.56, 3.6},
         {"ac", DriveKind::AcTwoSpeed, SelectorKind::HoistwayCams, 6, 3.05, 0.76, 0.90, 0.0, 0.040, 1135, 1300,
          0.40, 0.06, 1.9, false, 0.25, 1.02, 2.8},
-        {"otis1910", DriveKind::AcSingleSpeed, SelectorKind::DrumController, 6, 3.35, 0.51, 0.110, 0.0, 0.110, 900,
-         1100, 0.40, 0.06, 1.9, false, 0.25, 0.76, 2.8},
-        {"westinghouse30", DriveKind::WardLeonard, SelectorKind::ChainNotching, 8, 3.66, 1.524, 2.10, 0.30, 0.0115,
-         1135, 1450, 0.45, 0.03, 2.0, false, 0.51, 2.03, 3.6},
     };
     return list;
 }
@@ -66,7 +61,7 @@ void RelayBank::settle() {
 
 bool RelayBank::moving() const {
     for (const auto &relay : m_relays)
-        if ((relay.forced ? relay.forced > 0 : relay.coil) != relay.picked)
+        if ((relay.forced ? relay.forced > 0 : relay.coil && !relay.burnt) != relay.picked)
             return true;
     return false;
 }
@@ -83,13 +78,14 @@ void RelayBank::update(double dt, double time, int bank, std::vector<RelayEvent>
             }
             continue;
         }
-        if (relay.coil == relay.picked) {
+        const bool energised = relay.coil && !relay.burnt;
+        if (energised == relay.picked) {
             relay.timer = 0;
             continue;
         }
         relay.timer += dt;
-        if (relay.timer >= (relay.coil ? relay.pickup : relay.dropout)) {
-            relay.picked = relay.coil;
+        if (relay.timer >= (energised ? relay.pickup : relay.dropout) * m_sluggish) {
+            relay.picked = energised;
             relay.timer = 0;
             events.push_back({time, bank, int(i), relay.picked});
         }
@@ -118,7 +114,7 @@ Elevator::Elevator(const Profile &profile, Group &group, int index)
     add(INS, "INS", Safety, 0.05, 0.05);
     add(GS, "GS", Safety, 0.03, 0.02);
     add(DL, "DL", Safety, 0.25, 0.02);
-    if (p.drive != DriveKind::AcTwoSpeed && p.drive != DriveKind::AcSingleSpeed) {
+    if (p.drive != DriveKind::AcTwoSpeed) {
         add(MG, "MG", Safety, 0.12, 0.10);
         add(GR, "GR", Safety, 0.05, 0.05);
     }
@@ -149,18 +145,6 @@ Elevator::Elevator(const Profile &profile, Group &group, int index)
         break;
     case SelectorKind::HoistwayCams:
         add(SD, "SD", Selector, 0.04, 0.05);
-        break;
-    case SelectorKind::DrumController:
-        // The drum floor controller has no relays of its own: its brushes
-        // open the reversing switch's holding circuit directly.
-        break;
-    case SelectorKind::ChainNotching:
-        add(SM, "SM", Selector, 0.04, 0.04);
-        add(NU, "NU", Selector, 0.03, 0.03);
-        add(ND, "ND", Selector, 0.03, 0.03);
-        add(Y, "Y", Selector, 0.04, 0.05);
-        add(Z, "Z", Selector, 0.04, 0.05);
-        add(E, "E", Selector, 0.03, 0.05);
         break;
     }
     if (p.levelingZone > 0) {
@@ -211,9 +195,6 @@ double Elevator::slowdownDistance() const {
     }
     case DriveKind::AcTwoSpeed:
         return std::max(0.25, p.slowdownDistance * v / p.contractSpeed);
-    case DriveKind::AcSingleSpeed:
-        // No slowdown: the car runs at full speed to its stopping notch.
-        return stopLead();
     }
     return p.slowdownDistance;
 }
@@ -222,22 +203,14 @@ double Elevator::slowdownDistance() const {
 // feet a minute whatever the rated speed; a two-speed car stops from a quarter
 // of its rated speed, so the faster it is set, the earlier the brake must set.
 // How near the sill counts as at the floor. A car that levels is brought
-// within a couple of centimetres; a two-speed car stops within a few; a
-// single-speed car, braking from full speed, is left where its brake puts it,
-// as much as several inches off (its door zone is as wide), since it has no slow speed to correct with.
-double Elevator::atFloorTolerance() const {
-    if (m_profile.levelingZone > 0)
-        return 0.02;
-    return m_profile.drive == DriveKind::AcSingleSpeed ? 0.25 : 0.08;
-}
+// within a couple of centimetres; a two-speed car stops within a few.
+double Elevator::atFloorTolerance() const { return m_profile.levelingZone > 0 ? 0.02 : 0.08; }
 
 double Elevator::stopLead() const {
     const Profile &p = m_profile;
-    auto travel = [](double slow) { return slow * 0.1 + slow * slow / 3.2; };
-    if (p.drive == DriveKind::AcSingleSpeed)
-        return p.stopLead * travel(m_speedRated) / travel(p.contractSpeed);
     if (p.drive != DriveKind::AcTwoSpeed)
         return p.stopLead;
+    auto travel = [](double slow) { return slow * 0.1 + slow * slow / 3.2; };
     return p.stopLead * travel(m_speedRated / 4) / travel(p.contractSpeed / 4);
 }
 
@@ -281,6 +254,89 @@ bool Elevator::finalLimit() const {
 }
 
 // Fuses are replaced, not reset, and only with the power off the line.
+void Elevator::setWear(double wear) {
+    m_wear = std::clamp(wear, 0.0, 1.0);
+    m_bank.setSluggish(1 + 0.5 * m_wear);
+}
+
+bool Elevator::chance(double probability) {
+    return m_group.random(1000000) < probability * 1e6;
+}
+
+// Something gives, roughly in the proportions the service records of these
+// machines show: relay coils burning out, a brake not lifting clear, old
+// fuse links letting go on a starting surge, and the governor switch shaken
+// open.
+void Elevator::breakDown() {
+    const int pick = m_group.random(100);
+    if (pick < 45 && m_burntRelay < 0)
+        fail(Fault::BurntCoil);
+    else if (pick < 65)
+        fail(Fault::BrakeDrag);
+    else if (pick < 85)
+        fail(Fault::Fuse);
+    else
+        fail(Fault::GovernorSwitch);
+}
+
+void Elevator::fail(Fault fault, int relay) {
+    switch (fault) {
+    case Fault::DoorLock:
+        m_lockFault = true;
+        break;
+    case Fault::BurntCoil: {
+        if (relay < 0) {
+            std::vector<int> coils;
+            for (Role role : {A2, A3, GR, AM, LU, LD})
+                if (has(role))
+                    coils.push_back(m_role[role]);
+            coils.push_back(m_carCall[m_group.random(m_profile.floors)]);
+            relay = coils[m_group.random(int(coils.size()))];
+        }
+        if (m_burntRelay >= 0)
+            m_bank.relays()[m_burntRelay].burnt = false;
+        m_burntRelay = relay;
+        m_bank.relays()[relay].burnt = true;
+        break;
+    }
+    case Fault::BrakeDrag:
+        m_brakeDrag = true;
+        break;
+    case Fault::Fuse:
+        // An old fuse link, fatigued by years of starting surges, lets go.
+        if (!m_fusesBlown)
+            blowFuses();
+        break;
+    case Fault::GovernorSwitch:
+        // Vibration shakes the governor's switch open.
+        m_governorTripped = true;
+        break;
+    }
+}
+
+// The mechanic's visit: the lock contact cleaned, a new coil, the brake
+// adjusted. Fuses and the governor have their own resets.
+bool Elevator::repair() {
+    if (!brokenDown())
+        return false;
+    m_lockFault = false;
+    m_brakeDrag = false;
+    if (m_burntRelay >= 0)
+        m_bank.relays()[m_burntRelay].burnt = false;
+    m_burntRelay = -1;
+    return true;
+}
+
+void Elevator::blowFuses() {
+    m_fusesBlown = true;
+    m_fuseHeat = 1;
+    // With the line dead the call relays' stick circuits open: every
+    // registered call is lost.
+    std::fill(m_latched.begin(), m_latched.end(), false);
+    m_homeCall = false;
+    m_seekFloor = -1;
+}
+
 bool Elevator::replaceFuses() {
     if (!m_fusesBlown)
         return false;
@@ -430,18 +486,20 @@ bool Elevator::quiescent() const {
         return false;
     if (std::abs(m_stretchRate) > 1e-5 || std::abs(m_stretch - staticStretch(position(), 0)) > 1e-5)
         return false;
-    const double rest = m_profile.selector == SelectorKind::SelsynPawl || m_profile.selector == SelectorKind::DrumController
-                            ? position()
-                            : m_advancer * m_profile.floorHeight;
+    const double rest =
+        m_profile.selector == SelectorKind::SelsynPawl ? position() : m_advancer * m_profile.floorHeight;
     if (std::abs(m_carriage - rest) > 1e-4)
         return false;
-    // Worn ropes creeping over the sheave keep the car moving.
-    if (m_ropeWear > 0.7 && std::abs(unbalance()) > 0.15)
+    // Worn ropes, or worn grooves, creeping over the sheave keep the car
+    // moving; so does the gear's backlash, still being taken up.
+    if ((m_ropeWear > 0.7 || m_wear > 0.7) && std::abs(unbalance()) > 0.15)
+        return false;
+    if (m_settle != 0 || m_lockWait > 0 || (m_brakeWear > 0.2 && std::abs(gravityForce()) > 0))
         return false;
     if (m_bank.moving())
         return false;
     for (std::size_t i = 0; i < m_latched.size(); ++i)
-        if (m_bank.relays()[i].group == Calls && !m_bank.relays()[i].forced
+        if (m_bank.relays()[i].group == Calls && !m_bank.relays()[i].forced && !m_bank.relays()[i].burnt
             && m_latched[i] != m_bank.relays()[i].picked)
             return false;
     return true;
@@ -451,8 +509,34 @@ void Elevator::step(double dt, double time, std::vector<RelayEvent> &events) {
     // A new rated speed takes effect with the car standing.
     if (m_speedRated != m_nextSpeed && direction() == 0 && std::abs(m_speed) < 1e-3)
         m_speedRated = m_nextSpeed;
+    const bool doorsOpen = m_door > 0;
+    const bool doorsFullyOpen = m_door >= 1;
     physics(dt);
     protection(dt);
+
+    // A run under power takes up the gear's backlash one way; the car settles
+    // back once the brake holds it. Relevels and inspection runs creep too
+    // slowly to matter.
+    const bool normal = normalRun();
+    if (normal)
+        m_settleArmed = true;
+    else if (direction() != 0)
+        m_settleArmed = false;
+    // Parts fail in use: as a run starts, and as the doors close on a lock
+    // contact. A dirty lock contact may wipe itself clean as the doors open.
+    // The rates are far above any real machine's, so that a session sees
+    // some: about one run in two hundred on a new machine, one in fifteen on
+    // a worn-out one.
+    if (m_group.breakdowns()) {
+        if (normal && !m_wasNormalRun && chance(0.02 * (0.25 + 3 * m_wear)))
+            breakDown();
+        if (doorsOpen && m_door <= 0 && chance(0.01 * (0.25 + 3 * m_wear)))
+            fail(Fault::DoorLock);
+    }
+    if (!doorsFullyOpen && m_door >= 1 && m_lockFault && chance(0.4))
+        m_lockFault = false;
+    m_wasNormalRun = normal;
+
     answerAtFloor();
     passengersAtFloor(dt);
     evaluateCoils(dt);
@@ -565,18 +649,6 @@ void Elevator::physics(double dt) {
             m_field = 0;
         }
         break;
-    case DriveKind::AcSingleSpeed:
-        // A single-speed induction motor, thrown across the line by the
-        // reversing switch: full speed or nothing, and the brake to stop.
-        if (m_fusesBlown || dir == 0 || !picked(BK)) {
-            torque = false;
-            m_field = 0;
-        } else {
-            motorTarget = dir * v - p.droop * v * u;
-            motorLag = 0.45;
-            m_field = dir;
-        }
-        break;
     }
 
     // Forces at the ropes. The motor gives what it takes to follow its
@@ -589,11 +661,14 @@ void Elevator::physics(double dt) {
     double current = 0;
     double acceleration = 0;
     m_brakeSlip = 0;
+    m_brakeReleased = picked(BK) ? 0 : m_brakeReleased + dt;
+    // A brake that has not fully lifted drags its shoes on the drum.
+    const double drag = picked(BK) && m_brakeDrag && std::abs(m_speed) > 1e-4 ? 0.4 * rated * sign(m_speed) : 0;
     if (picked(BK)) {
         if (torque) {
             const double wanted = (motorTarget - m_speed) / motorLag;
-            const double force = std::clamp(mass * wanted + gravity, -p.torque * rated, p.torque * rated);
-            acceleration = (force - gravity) / mass;
+            const double force = std::clamp(mass * wanted + gravity + drag, -p.torque * rated, p.torque * rated);
+            acceleration = (force - gravity - drag) / mass;
             current = std::abs(force) / rated;
             // A motor the load overpowers is dragged against its supply: the
             // DC armature has lost the counter-voltage its speed would make,
@@ -602,26 +677,47 @@ void Elevator::physics(double dt) {
             if (std::abs(force) >= p.torque * rated - 1e-6)
                 current += 3.0 * std::min(1.0, std::abs(motorTarget - m_speed) / (0.25 * v));
         } else {
-            acceleration = -gravity / mass;
+            acceleration = -(gravity + drag) / mass;
         }
         m_speed += acceleration * dt;
+    } else if (m_brakeReleased < 0.1 * m_brakeWear) {
+        // Worn linings leave a wide air gap: the brake contactor has dropped,
+        // the motor is off the line, and for a moment nothing holds the car.
+        m_speed += -gravity / mass * dt;
     } else {
         // The brake: its shoes hold the drum against the load, up to their
         // grip, rated in full-load torques (and holding more than they stop:
         // standing, the shoes have bedded in and static friction
         // is well above sliding); with the safety string open they are
         // slammed on harder.
-        const double grip = p.brake * rated * (picked(SAF) ? 1.0 : 1.3);
+        // Worn, glazed linings grip less, and hold less standing.
+        const double grip = p.brake * rated * (picked(SAF) ? 1.0 : 1.3) * (1 - 0.2 * m_brakeWear);
+        const double hold = BrakeHold * (1 - 0.55 * m_brakeWear);
         if (std::abs(m_speed) > 1e-9) {
             const double next = m_speed + (-sign(m_speed) * grip - gravity) / mass * dt;
             // Once the drum has all but stopped, the shoes grab it.
             const bool grabbed = next * m_speed <= 0 || std::abs(next) < 0.02;
-            if (grabbed && std::abs(gravity) <= grip * BrakeHold)
+            if (grabbed && std::abs(gravity) <= grip * hold) {
                 m_speed = 0;
-            else
+                // With the motor off the line, the load takes up the worm
+                // gear's backlash: the car settles a little way after a
+                // run, down if it is the heavier side, up if the
+                // counterweight is.
+                if (m_settleArmed)
+                    m_settle = -sign(gravity) * 0.025 * m_wear * std::min(1.0, std::abs(gravity) / (0.3 * rated));
+                m_settleArmed = false;
+            } else {
                 m_speed = next;
-        } else if (std::abs(gravity) > grip * BrakeHold) {
+            }
+        } else if (std::abs(gravity) > grip * hold) {
             m_speed = -(std::abs(gravity) - grip) / mass * dt * sign(gravity);
+        } else if (m_brakeWear > 0.2 && !m_safetiesSet) {
+            // Glazed linings hold, but not quite: an unbalanced car creeps a
+            // millimetre or two a second against them.
+            const double creep = 0.0015 * (m_brakeWear - 0.2) / 0.8 * std::abs(gravity) / rated;
+            m_sheave -= sign(gravity) * creep * dt;
+            if (creep > 2e-4)
+                m_brakeSlip = 1;
         }
         if (std::abs(m_speed) > 1e-6)
             m_brakeSlip = 1;
@@ -640,10 +736,19 @@ void Elevator::physics(double dt) {
         m_accel += ((m_speed - before) / dt - m_accel) * (1 - std::exp(-dt / 0.05));
     m_sheave += m_speed * dt;
 
-    // Worn ropes in worn grooves lose traction: with the brake set, an
+    // Worn ropes, or worn grooves, lose traction: with the brake set, an
     // unbalanced car creeps as the ropes slide over the sheave.
-    if (!picked(BK) && m_ropeWear > 0.7 && std::abs(u) > 0.15 && !m_safetiesSet)
-        m_sheave -= sign(u) * (m_ropeWear - 0.7) / 0.3 * 0.004 * dt;
+    const double slip = std::max((m_ropeWear - 0.7) / 0.3 * 0.004, (m_wear - 0.7) / 0.3 * 0.0015);
+    if (!picked(BK) && slip > 0 && std::abs(u) > 0.15 && !m_safetiesSet)
+        m_sheave -= sign(u) * slip * dt;
+    // The backlash taken up, over a few tenths of a second.
+    if (m_settle != 0 && !picked(BK)) {
+        const double move = std::min(std::abs(m_settle), 0.06 * dt);
+        m_sheave += std::copysign(move, m_settle);
+        m_settle -= std::copysign(move, m_settle);
+        if (std::abs(m_settle) < 1e-7)
+            m_settle = 0;
+    }
 
     // The car bounces on its ropes, the more slowly and longer as they wear.
     const double omega = 2 * M_PI * 1.6 / std::sqrt(1 + 1.5 * m_ropeWear);
@@ -710,19 +815,6 @@ void Elevator::physics(double dt) {
     case SelectorKind::HoistwayCams:
         m_carriage = m_advancer * H;
         break;
-    case SelectorKind::DrumController:
-        // The drums turn with the car, through the chain and the worm.
-        m_carriage = position();
-        break;
-    case SelectorKind::ChainNotching:
-        // The selector motor turns the chain sprocket until its cam opens
-        // the motor's circuit with the carriages squarely on the next floor.
-        if (picked(SM)) {
-            const double move = dt * ChainStep * H;
-            const double gap = m_advancer * H - m_carriage;
-            m_carriage = std::abs(gap) <= move ? m_advancer * H : m_carriage + std::copysign(move, gap);
-        }
-        break;
     }
 }
 
@@ -738,15 +830,8 @@ void Elevator::protection(double dt) {
         m_fuseHeat += (current * current - 4.0) / 16.0 * dt;
     else
         m_fuseHeat = std::max(0.0, m_fuseHeat - dt / 5.0);
-    if (m_fuseHeat >= 1 && !m_fusesBlown) {
-        m_fusesBlown = true;
-        m_fuseHeat = 1;
-        // With the line dead the call relays' stick circuits open: every
-        // registered call is lost.
-        std::fill(m_latched.begin(), m_latched.end(), false);
-        m_homeCall = false;
-        m_seekFloor = -1;
-    }
+    if (m_fuseHeat >= 1 && !m_fusesBlown)
+        blowFuses();
     if (m_fusesBlown)
         m_fuseHeat = std::max(0.0, m_fuseHeat - dt / 5.0);
 
@@ -926,8 +1011,9 @@ void Elevator::evaluateCoils(double dt) {
     const bool chain = m_stopSwitch && picked(OL) && picked(GOV) && !m_safetySwitchOpen;
     coil(SAF, chain && !finalLimit());
     coil(GS, m_door <= 0.0005);
-    // The interlocks prove the hoistway door locked a moment after it closes.
-    coil(DL, picked(GS));
+    // The interlocks prove the hoistway door locked a moment after it closes,
+    // unless a dirty or bent lock contact fails to make.
+    coil(DL, picked(GS) && !m_lockFault);
 
     // Standing off a floor with nothing to do (after an emergency stop, or
     // inspection), the car makes a correction run to the nearest floor.
@@ -1069,107 +1155,6 @@ void Elevator::evaluateCoils(double dt) {
         slowing = m_engaged;
         break;
     }
-    case SelectorKind::DrumController: {
-        // Otis's floor controller of about 1905 (Sundh, US 848,405): a
-        // chain from the hoisting drum's shaft turns, through a worm, a shaft
-        // of narrow drums, one for each floor, half a turn over the whole
-        // travel. Each drum carries a ring for up travel and one for down,
-        // and over each ring a brush that the floor's call lets down onto it
-        // (as Sundh's US 998,653 has an up and a down contact for each floor,
-        // each set on its own). The reversing switch holds in through the
-        // brushes that are down; where a ring has a notch, a slowdown
-        // distance short of its floor, the brush drops into it, opens the
-        // holding circuit, and the car stops on its brake from full speed.
-        const double lead = stopLead();
-        for (int f = 0; f < p.floors; ++f) {
-            // A car call, a hall call the way the car is going, or one the
-            // other way at the last floor with calls (stopNeeded says when
-            // that is), and the terminal landings.
-            auto brush = [&](int d) {
-                const bool call = m_bank.picked(m_carCall[f]) || f == m_seekFloor || (m_homeCall && f == 0)
-                                  || m_group.hallCall(f, d) || m_group.hallCall(f, -d)
-                                  || f == (d > 0 ? p.floors - 1 : 0);
-                return !inspecting && call && stopNeeded(f, d);
-            };
-            m_brushUp[f] = brush(1);
-            m_brushDown[f] = brush(-1);
-        }
-        if (!run) {
-            if ((stopped && dir == 0) || inspecting)
-                m_advancer = floor;
-        } else if (!m_landing) {
-            // The floor the car stops at: the first ahead whose brush is down
-            // and whose notch the car has not yet passed.
-            int target = -1;
-            for (int f = dir > 0 ? 0 : p.floors - 1; f >= 0 && f < p.floors; f += dir)
-                if (dir * (f * H - position) > lead - 0.005 && brushDown(f, dir)) {
-                    target = f;
-                    break;
-                }
-            if (target >= 0)
-                m_advancer = target;
-        }
-        // The hall lantern lights from a segment on the drum a little
-        // before the notch.
-        slowing = run && brushDown(m_advancer, dir) && dir * (m_advancer * H - position) < lead + 1.0;
-        break;
-    }
-    case SelectorKind::ChainNotching: {
-        // Westinghouse's chain-driven selector, after Eames, US 2,057,480:
-        // two carriages hang on the ends of a chain over a sprocket, the one
-        // for up travel rising as the one for down travel falls, their
-        // fingers sliding on a bank of segments for every floor. Here the
-        // chain is not driven continuously from the machine but notched: a
-        // plate in the hoistway a slowdown distance short of each floor
-        // trips an inductor switch on the car top (NU going up, ND going
-        // down), and its relay starts the selector motor (SM), which steps
-        // the carriages on one floor. A carriage that finds a call on its
-        // floor picks up the stopping relay (Y up, Z down), which opens the
-        // notching circuit; at that floor's plate the slowdown inductor (E)
-        // takes the car down to landing speed.
-        const bool arrived = std::abs(m_carriage - m_advancer * H) < 1e-3;
-        const Role notch = dir > 0 ? NU : ND;
-        const Role stopRelay = dir > 0 ? Y : Z;
-        if (!run) {
-            // Standing, the carriages rest at the car's floor. Once the car
-            // is ready to run, with a direction chosen and the doors closed
-            // and locked (never while they are still closing), the selector
-            // motor steps them out, a floor at a time, to the first floor the car
-            // could still stop at. On inspection they follow the car.
-            int want = m_advancer;
-            if (stopped && dir == 0) {
-                const bool ready = picked(GS) && picked(DL) && !m_openRequest;
-                want = preferred != 0 && ready && !inspecting ? nextFloor(position, preferred) : floor;
-            } else if (inspecting) {
-                want = floor;
-            }
-            if (arrived && want != m_advancer)
-                m_advancer += want > m_advancer ? 1 : -1;
-            coil(NU, false);
-            coil(ND, false);
-            coil(Y, false);
-            coil(Z, false);
-            coil(E, false);
-        } else {
-            // A floor the car can no longer stop at, as at the start of a
-            // fast run, is notched past on its plate like any other; and if
-            // the car starts before the carriages have stepped off its own
-            // floor, the motor steps them on.
-            if (arrived && dir * (m_advancer * H - position) <= margin && !picked(stopRelay))
-                m_advancer = std::clamp(m_advancer + dir, 0, p.floors - 1);
-            const bool stop = picked(stopRelay) || (arrived && stopNeeded(m_advancer, dir));
-            coil(stopRelay, stop);
-            coil(stopRelay == Y ? Z : Y, false);
-            coil(notch, arrived && !stop && passedSlowdown(m_advancer, dir));
-            coil(notch == NU ? ND : NU, false);
-            if (picked(notch) && arrived && !picked(stopRelay))
-                m_advancer = std::clamp(m_advancer + dir, 0, p.floors - 1);
-            coil(E, picked(stopRelay) && (picked(E) || passedSlowdown(m_advancer, dir)));
-        }
-        coil(SM, std::abs(m_carriage - m_advancer * H) > 1e-6);
-        slowing = picked(E);
-        break;
-    }
     case SelectorKind::HoistwayCams: {
         // A car-top switch reads a cam a slowdown distance short of each
         // floor; each cam it passes notches the floor relays on, and if the
@@ -1210,8 +1195,9 @@ void Elevator::evaluateCoils(double dt) {
     if (has(RL)) {
         const bool settled = !run && !inspecting && std::abs(floorError) < p.levelingZone && picked(SAF)
                              && !m_landing && (stopped || releveling || m_brakeSlip > 0)
-                             // Doors shut with a direction chosen, the run itself takes the car.
-                             && !(m_door <= 0 && (picked(UP) || picked(DP)));
+                             // Doors shut with a direction chosen, the run itself takes the car,
+                             // unless the doors are waiting to open here.
+                             && !(m_door <= 0 && (picked(UP) || picked(DP)) && !m_openRequest);
         coil(RL, settled && std::abs(floorError) > (releveling ? DeadZone : RelevelThreshold));
     }
 
@@ -1286,10 +1272,30 @@ void Elevator::evaluateCoils(double dt) {
         m_closeRequest = true;
     if (m_openRequest && m_door >= 1)
         m_openRequest = false;
+    // The door open circuit runs through the door zone switch: a car that
+    // has crept out of the zone (its fuses out, say) forgets the request,
+    // or it would never start again.
+    const double reach = p.levelingZone > 0 ? p.levelingZone : tolerance;
+    m_outOfZone = m_openRequest && m_door <= 0 && std::abs(floorError) > reach && stopped && dir == 0 ? m_outOfZone + dt : 0;
+    if (m_outOfZone > 3) {
+        m_openRequest = false;
+        m_outOfZone = 0;
+    }
     if (m_closeRequest && m_door <= 0)
         m_closeRequest = false;
     coil(DO, m_openRequest && m_door < 1 && !run && !inspecting && std::abs(m_speed) < 0.1 && atFloor);
     m_bank.relays()[m_role[DT]].pickup = m_dwell;
+    // Doors shut but the lock contact not making: after a few seconds the
+    // doors reopen, to wipe the contacts and try again.
+    if (m_door <= 0 && picked(GS) && !picked(DL) && (picked(UP) || picked(DP)) && !inspecting && atFloor)
+        m_lockWait += dt;
+    else
+        m_lockWait = 0;
+    if (m_lockWait > 8) {
+        m_lockWait = 0;
+        m_openRequest = true;
+        m_closeRequest = false;
+    }
     coil(DT, m_door >= 1 && !m_openRequest && m_alighting == 0 && m_boarding == 0);
     coil(DC, (picked(DT) || picked(DC) || m_closeRequest) && m_door > 0 && !m_openRequest);
     // The hall lantern goes out as the doors finish closing.
