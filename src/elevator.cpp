@@ -1383,6 +1383,8 @@ void Group::reset() {
         }
     }
     m_latched.assign(m_bank.relays().size(), false);
+    for (auto &floor : m_unpressed)
+        floor = {false, false};
     for (auto &floor : m_waiting)
         floor = {0, 0};
     m_idleClock = {0, 0};
@@ -1404,6 +1406,7 @@ void Group::advance(double dt) {
                 m_bank.coil(int(i), m_latched[i]);
         supervise(h);
         spawnPassengers();
+        pressDeferred();
         for (auto &car : m_cars)
             car->step(h, m_time, m_events);
         m_bank.update(h, m_time, 0, m_events);
@@ -1573,6 +1576,14 @@ void Group::spawnPassengers() {
         direction = floor == p.floors - 1 || random(10) < 7 ? -1 : 1;
     }
     m_waiting[floor][direction > 0 ? 0 : 1]++;
+    // Someone arriving to find a full car standing at the landing waits for
+    // the next, as those it turned away do.
+    for (const auto &car : m_cars) {
+        if (car->standingInService(floor) && !car->roomAboard()) {
+            m_unpressed[floor][direction > 0 ? 0 : 1] = true;
+            return;
+        }
+    }
     registerHallCall(floor, direction);
 }
 
@@ -1584,9 +1595,34 @@ int Group::takeWaiting(int floor, int direction) {
     return n;
 }
 
+// Turned away by a full car, people wait for the next one. They don't press
+// the button again while the full car still stands there, or its doors would
+// open for them again and again and it would never leave.
 void Group::returnWaiting(int floor, int direction) {
     m_waiting[floor][direction > 0 ? 0 : 1]++;
-    registerHallCall(floor, direction);
+    m_unpressed[floor][direction > 0 ? 0 : 1] = true;
+}
+
+void Group::pressDeferred() {
+    for (int f = 0; f < profile().floors; ++f) {
+        for (int d = 0; d < 2; ++d) {
+            if (!m_unpressed[f][d])
+                continue;
+            bool blocked = false;
+            for (const auto &car : m_cars)
+                blocked = blocked || car->standingInService(f);
+            if (!blocked) {
+                m_unpressed[f][d] = false;
+                if (m_waiting[f][d] > 0)
+                    registerHallCall(f, d == 0 ? 1 : -1);
+            }
+        }
+    }
+}
+
+bool Elevator::standingInService(int floor) const {
+    return direction() == 0 && std::abs(m_speed) < 0.01 && nearestFloor() == floor && !m_fusesBlown && picked(SAF)
+           && !picked(INS);
 }
 
 int Group::random(int below) {

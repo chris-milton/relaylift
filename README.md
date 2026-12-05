@@ -49,7 +49,7 @@ The `−` and `+` beside the Hoistway title (`PgDn` and `PgUp`) build the shaft 
   - A car still stops for any hall call in its direction that it passes, assigned to it or not.
   - Both cars' selectors, drive meters, car stations and relay panels are shown side by side, each working its own car. Two cars need a wide window, about 2440 pixels (a 2560-pixel screen holds them); in a narrower one the window scrolls sideways.
   - The keys, and the load and machine room panels, act on the selected car, whose panel titles are lit. `Tab`, a click on a shaft, or a press of any button in a car's panels selects it.
-- **Passengers.** Passengers (`P`) arrive at random, press hall buttons, board, press car buttons and get off.
+- **Passengers.** Passengers (`P`) arrive at random, press hall buttons, board, press car buttons and get off. A car too full to squeeze into turns them away; they wait for the next car without pressing the button again while the full one stands there, so its doors close and it leaves. Pressing the hall button yourself still reopens the doors.
 - **Sound.** The MG set hums, the hoist motor growls, contactors clatter, the brake thumps and the door operator whirs. All of it is synthesized as it happens.
 - **Doors and safety.** The car runs only with the gate switch (GS) closed and the hoistway door locks (DL) proved. The car stop switch opens the safety string (SAF) and sets the brake wherever the car is.
 - **The machine room.** Everything that trips stays tripped until you put it right, as the codes require:

@@ -205,6 +205,9 @@ public:
     double ropeWear() const { return m_ropeWear; }
     int passengers() const { return int(m_riders.size()); }
     // Whether another rider would squeeze in.
+    // Standing at this landing and able to answer a call there: pressing the
+    // hall button now would only open its doors again.
+    bool standingInService(int floor) const;
     bool roomAboard() const { return load() + PassengerMass <= 1.1 * m_profile.capacity; }
     double load() const { return m_extraLoad + passengers() * PassengerMass; }
     // Positive when the car side is the heavier, in capacities.
@@ -353,6 +356,9 @@ public:
     int waiting(int floor, int direction) const { return m_waiting[floor][direction > 0 ? 0 : 1]; }
     int takeWaiting(int floor, int direction);
     void returnWaiting(int floor, int direction);
+    // Those turned away press the hall button again once no car in service
+    // stands at their floor.
+    void pressDeferred();
     int randomDestination(int floor, int direction);
     int random(int below);
 
@@ -385,6 +391,8 @@ private:
     std::vector<bool> m_latched;
     std::vector<RelayEvent> m_events;
     std::array<std::array<int, 2>, MaxFloors> m_waiting{};
+    // People a full car turned away, waiting without having pressed again.
+    std::array<std::array<bool, 2>, MaxFloors> m_unpressed{};
     std::array<double, 2> m_idleClock{};
     bool m_passengers = false;
     double m_time = 0;

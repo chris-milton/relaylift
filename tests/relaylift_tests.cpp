@@ -339,6 +339,48 @@ private slots:
         QVERIFY(!e.brushDown(3, 1));
     }
 
+    // A car too full for anyone else turns the people at the landing away;
+    // they wait for the next car without pressing the button again while it
+    // stands there, so its doors close and it leaves rather than reopening
+    // for them over and over.
+    void fullCarClosesItsDoorsAndLeaves() {
+        for (int profile : {0, 2}) {
+            Group g;
+            g.configure(profile, 1);
+            g.setPassengers(true);
+            Elevator &e = g.car(0);
+            e.setExtraLoad(g.profile().capacity * 1.08);
+            QVERIFY(!e.roomAboard());
+            g.registerHallCall(0, 1);
+            e.registerCarCall(3);
+            int openings = 0;
+            bool wasOpen = false;
+            const bool left = runUntil(g, [&] {
+                const bool open = e.door() > 0;
+                if (open && !wasOpen && e.nearestFloor() == 0)
+                    ++openings;
+                wasOpen = open;
+                return e.position() > g.profile().floorHeight;
+            }, 60);
+            QVERIFY2(left, qPrintable(QString("%1: still at the lobby, doors opened %2 times").arg(QString::fromStdString(g.profile().id)).arg(openings)));
+            QVERIFY2(openings <= 2, qPrintable(QString::number(openings)));
+        }
+
+        // Your own presses of the hall button still reopen the doors, as they
+        // did on the real cars; once you stop, the full car closes up and goes.
+        Group g;
+        g.configure(0, 1);
+        g.setPassengers(true);
+        Elevator &e = g.car(0);
+        e.setExtraLoad(g.profile().capacity * 1.08);
+        for (int i = 0; i < 40; ++i) {
+            g.registerHallCall(0, 1);
+            g.advance(0.5);
+        }
+        e.registerCarCall(3);
+        QVERIFY(runUntil(g, [&] { return e.position() > g.profile().floorHeight; }, 60));
+    }
+
     void stopsLevelAtEverySpeed() {
         QStringList bad;
         for (int profile = 0; profile < 5; ++profile) {
