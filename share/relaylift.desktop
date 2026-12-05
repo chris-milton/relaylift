@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Relay Lift
+Name[da]=Relay Lift
+Comment=Simulate a vintage relay-logic elevator and its mechanical floor selector
+Comment[da]=Simulér en gammel relæstyret elevator med mekanisk kopieringsværk
+Exec=relaylift
+Icon=relaylift
+Terminal=false
+Categories=Education;Science;Engineering;
+StartupWMClass=relaylift

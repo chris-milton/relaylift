@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <rect width="64" height="64" rx="14" fill="#1b1d24"/>
+  <!-- hoist rope and car -->
+  <rect x="21" y="6" width="2" height="16" fill="#9aa0ad"/>
+  <rect x="9" y="22" width="26" height="32" rx="2" fill="none" stroke="#e6e6e9" stroke-width="2.5"/>
+  <rect x="13" y="26" width="8" height="24" fill="#FFD60A"/>
+  <rect x="23" y="26" width="8" height="24" fill="#FFD60A"/>
+  <!-- a relay: coil and pulled-in armature -->
+  <rect x="41" y="20" width="9" height="16" rx="1.5" fill="#ff9e64"/>
+  <rect x="53" y="18" width="3" height="20" fill="#e6e6e9"/>
+  <circle cx="54.5" cy="15" r="2.5" fill="#FFD60A"/>
+  <!-- direction arrows -->
+  <path d="M45.5 42 l5 7 h-10 z" fill="#9ece6a"/>
+  <path d="M45.5 58 l5 -7 h-10 z" fill="#5c5c66" transform="translate(0 0)"/>
+</svg>
