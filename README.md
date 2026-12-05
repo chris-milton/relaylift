@@ -46,7 +46,9 @@ The `−` and `+` beside the Hoistway title (`PgDn` and `PgUp`) build the shaft 
   - In-service relays (ISA, ISB) say which cars it may use. A car on inspection, stopped, or with its safety string open drops out, and its calls are thrown over to the other car, as in Watson's US 2,284,113.
   - Each hall call is given to one car by an assignment relay (A3U, B5D…), chosen on the time to reach it and the stops on the way, the nearest car in the right direction, as Westinghouse described in 1933. A call stays with its car once given.
   - One car parks at the lobby (PA, PB) and leaves hall calls to the free car. A hall call timer (HT) brings the parked car in too when calls have waited 20 seconds.
-  - A car still stops for any hall call in its direction that it passes, assigned to it or not. `Tab` or a click on a shaft selects which car the panels show.
+  - A car still stops for any hall call in its direction that it passes, assigned to it or not.
+  - Both cars' selectors, drive meters, car stations and relay panels are shown side by side, each working its own car. Two cars need a wide window, about 2440 pixels (a 2560-pixel screen holds them); in a narrower one the window scrolls sideways.
+  - The keys, and the load and machine room panels, act on the selected car, whose panel titles are lit. `Tab`, a click on a shaft, or a press of any button in a car's panels selects it.
 - **Passengers.** Passengers (`P`) arrive at random, press hall buttons, board, press car buttons and get off.
 - **Sound.** The MG set hums, the hoist motor growls, contactors clatter, the brake thumps and the door operator whirs. All of it is synthesized as it happens.
 - **Doors and safety.** The car runs only with the gate switch (GS) closed and the hoistway door locks (DL) proved. The car stop switch opens the safety string (SAF) and sets the brake wherever the car is.
@@ -100,7 +102,7 @@ Distances, speeds and timings are representative, not taken from one installatio
 | `PgUp` / `PgDn` | One floor more or less |
 | `M` | Next machine |
 | `G` | One car or two |
-| `Tab` | Select the other car |
+| `Tab` | Select the other car (for the keys, load and machine room) |
 | `A` | Sound on or off |
 | `Space` | Pause or run the clock |
 | `[` / `]` | Slow motion, or faster (0.05× to 4×) |

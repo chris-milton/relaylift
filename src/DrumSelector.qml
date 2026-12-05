@@ -11,6 +11,9 @@ import QtQuick.Controls.Material
 Item {
     id: root
 
+    // The car whose selector this is.
+    required property var car
+
     readonly property real topPosition: (backend.floors - 1) * backend.floorHeight
     readonly property real metres: topPosition + backend.floorHeight * 1.15
     readonly property real pixelsPerMetre: (height - 12) / metres
@@ -23,7 +26,7 @@ Item {
     // window, so a notch comes into view a floor before its stop.
     readonly property real surfacePerMetre: stripWidth / 2 / backend.floorHeight
     readonly property real stripHeight: Math.max(10, Math.min(26, backend.floorHeight * pixelsPerMetre - 8))
-    readonly property real shaftTurn: root.topPosition > 0 ? backend.position / root.topPosition * 180 : 0
+    readonly property real shaftTurn: root.topPosition > 0 ? root.car.position / root.topPosition * 180 : 0
 
     Rectangle {
         width: root.width
@@ -60,7 +63,7 @@ Item {
             color: "transparent"
             border.color: theme.foreground
             border.width: 2
-            rotation: backend.position * 40
+            rotation: root.car.position * 40
             Rectangle { anchors.centerIn: parent; width: 2; height: 14; color: theme.colors.muted }
             Rectangle { anchors.centerIn: parent; width: 14; height: 2; color: theme.colors.muted }
         }
@@ -79,7 +82,7 @@ Item {
                 model: 4
                 delegate: Rectangle {
                     required property int index
-                    x: 3 + index * 5 + (backend.position * 20) % 5
+                    x: 3 + index * 5 + (root.car.position * 20) % 5
                     y: 1
                     width: 1
                     height: 6
@@ -122,12 +125,12 @@ Item {
             id: drum
             required property int index
             readonly property real centre: root.yFor(index * backend.floorHeight)
-            readonly property var brushes: backend.drumBrushes[index] || ({ up: false, down: false })
-            readonly property real upNotch: index * backend.floorHeight - backend.stopLead
-            readonly property real downNotch: index * backend.floorHeight + backend.stopLead
+            readonly property var brushes: root.car.drumBrushes[index] || ({ up: false, down: false })
+            readonly property real upNotch: index * backend.floorHeight - root.car.stopLead
+            readonly property real downNotch: index * backend.floorHeight + root.car.stopLead
             readonly property int upRelay: backend.hallUpRelays[index]
             readonly property int downRelay: backend.hallDownRelays[index]
-            readonly property int carRelay: backend.carCallRelays[index]
+            readonly property int carRelay: root.car.carCallRelays[index]
 
             Label {
                 x: 2
@@ -149,13 +152,13 @@ Item {
                 color: theme.colors.selection
                 Ring {
                     y: 2
-                    notchX: root.stripWidth / 2 + (drum.upNotch - backend.position) * root.surfacePerMetre
+                    notchX: root.stripWidth / 2 + (drum.upNotch - root.car.position) * root.surfacePerMetre
                     // The drum is lit where its brush rides: the ring carrying current.
                     live: drum.brushes.up
                 }
                 Ring {
                     y: face.height / 2 + 1
-                    notchX: root.stripWidth / 2 + (drum.downNotch - backend.position) * root.surfacePerMetre
+                    notchX: root.stripWidth / 2 + (drum.downNotch - root.car.position) * root.surfacePerMetre
                     live: drum.brushes.down
                 }
             }
@@ -165,13 +168,13 @@ Item {
                 x: root.brushX - 3
                 y: face.y - (drum.brushes.up ? 2 : 6)
                 down: drum.brushes.up
-                inNotch: drum.brushes.up && Math.abs(backend.position - drum.upNotch) < 0.03
+                inNotch: drum.brushes.up && Math.abs(root.car.position - drum.upNotch) < 0.03
             }
             Brush {
                 x: root.brushX - 3
                 y: face.y + face.height - (drum.brushes.down ? 6 : 2)
                 down: drum.brushes.down
-                inNotch: drum.brushes.down && Math.abs(backend.position - drum.downNotch) < 0.03
+                inNotch: drum.brushes.down && Math.abs(root.car.position - drum.downNotch) < 0.03
             }
 
             Row {
@@ -179,7 +182,7 @@ Item {
                 y: drum.centre - 6
                 spacing: 2
                 Contact { label: "U"; shown: drum.upRelay >= 0; lit: drum.upRelay >= 0 && backend.groupPicked[drum.upRelay] === true }
-                Contact { label: "C"; shown: true; lit: backend.relayPicked[drum.carRelay] === true }
+                Contact { label: "C"; shown: true; lit: root.car.relayPicked[drum.carRelay] === true }
                 Contact { label: "D"; shown: drum.downRelay >= 0; lit: drum.downRelay >= 0 && backend.groupPicked[drum.downRelay] === true }
             }
         }

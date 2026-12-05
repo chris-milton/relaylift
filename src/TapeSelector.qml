@@ -11,6 +11,9 @@ import QtQuick.Controls.Material
 Item {
     id: root
 
+    // The car whose selector this is.
+    required property var car
+
     readonly property real topPosition: (backend.floors - 1) * backend.floorHeight
     readonly property real metres: topPosition + backend.floorHeight * 1.15
     readonly property real pixelsPerMetre: (height - 12) / metres
@@ -24,10 +27,10 @@ Item {
     readonly property real barRight: railRight - 6
 
     function picked(name) {
-        const relays = backend.relays
+        const relays = root.car.relays
         for (let i = 0; i < relays.length; ++i)
             if (relays[i].name === name)
-                return backend.relayPicked[i] === true
+                return root.car.relayPicked[i] === true
         return false
     }
 
@@ -45,8 +48,8 @@ Item {
     // slowdown contact to the landing.
     Rectangle {
         visible: root.direction !== 0
-        readonly property real from: root.yFor(backend.advancerFloor * backend.floorHeight - root.direction * backend.slowdownDistance)
-        readonly property real to: root.yFor(backend.advancerFloor * backend.floorHeight)
+        readonly property real from: root.yFor(root.car.advancerFloor * backend.floorHeight - root.direction * root.car.slowdownDistance)
+        readonly property real to: root.yFor(root.car.advancerFloor * backend.floorHeight)
         x: root.barLeft
         width: root.barRight - root.barLeft
         y: Math.min(from, to)
@@ -71,7 +74,7 @@ Item {
                 height: 2
                 rotation: -25
                 color: theme.colors.muted
-                y: index * 6 - 6 + ((backend.position * root.pixelsPerMetre * 0.5) % 6 + 6) % 6
+                y: index * 6 - 6 + ((root.car.position * root.pixelsPerMetre * 0.5) % 6 + 6) % 6
             }
         }
     }
@@ -91,7 +94,7 @@ Item {
             width: 2
             height: 18
             color: theme.foreground
-            rotation: backend.position * 40
+            rotation: root.car.position * 40
         }
     }
 
@@ -102,16 +105,16 @@ Item {
             id: bar
             required property int index
             readonly property real level: root.yFor(index * backend.floorHeight)
-            readonly property bool atAdvancer: index === backend.advancerFloor
+            readonly property bool atAdvancer: index === root.car.advancerFloor
             readonly property int upRelay: backend.hallUpRelays[index]
             readonly property int downRelay: backend.hallDownRelays[index]
-            readonly property int carRelay: backend.carCallRelays[index]
+            readonly property int carRelay: root.car.carCallRelays[index]
 
             // The slowdown contacts, a slowdown distance either side.
             Rectangle {
                 visible: bar.index > 0
                 x: root.barLeft
-                y: root.yFor(bar.index * backend.floorHeight - backend.slowdownDistance) - 1
+                y: root.yFor(bar.index * backend.floorHeight - root.car.slowdownDistance) - 1
                 width: 8
                 height: 2
                 color: bar.atAdvancer && root.direction > 0 ? theme.accent : theme.colors.muted
@@ -119,7 +122,7 @@ Item {
             Rectangle {
                 visible: bar.index < backend.floors - 1
                 x: root.barLeft
-                y: root.yFor(bar.index * backend.floorHeight + backend.slowdownDistance) - 1
+                y: root.yFor(bar.index * backend.floorHeight + root.car.slowdownDistance) - 1
                 width: 8
                 height: 2
                 color: bar.atAdvancer && root.direction < 0 ? theme.accent : theme.colors.muted
@@ -147,7 +150,7 @@ Item {
                 y: bar.level - 15
                 spacing: 3
                 Contact { label: "U"; shown: bar.upRelay >= 0; lit: bar.upRelay >= 0 && backend.groupPicked[bar.upRelay] === true }
-                Contact { label: "C"; shown: true; lit: backend.relayPicked[bar.carRelay] === true }
+                Contact { label: "C"; shown: true; lit: root.car.relayPicked[bar.carRelay] === true }
                 Contact { label: "D"; shown: bar.downRelay >= 0; lit: bar.downRelay >= 0 && backend.groupPicked[bar.downRelay] === true }
             }
         }
@@ -157,7 +160,7 @@ Item {
     Rectangle {
         objectName: "crosshead"
         x: root.screwX - 6
-        y: root.yFor(backend.position) - 4
+        y: root.yFor(root.car.position) - 4
         width: (root.barRight - root.barLeft) * 0.55 + 20
         height: 8
         color: theme.foreground
@@ -175,7 +178,7 @@ Item {
     // The advancer carriage, running ahead on its own motor.
     Rectangle {
         objectName: "advancer"
-        readonly property real carriageY: root.yFor(backend.carriage)
+        readonly property real carriageY: root.yFor(root.car.carriage)
         x: root.barRight - width
         y: carriageY - 5
         width: 54

@@ -14,16 +14,19 @@ import QtQuick.Controls.Material
 Item {
     id: root
 
+    // The car whose selector this is.
+    required property var car
+
     readonly property real topPosition: (backend.floors - 1) * backend.floorHeight
     readonly property real metres: topPosition + backend.floorHeight * 1.15
     readonly property real pixelsPerMetre: (height - 12) / metres
     function yFor(position) { return 6 + (metres - position) * pixelsPerMetre - backend.floorHeight * 0.15 * pixelsPerMetre }
 
     function picked(name) {
-        const relays = backend.relays
+        const relays = root.car.relays
         for (let i = 0; i < relays.length; ++i)
             if (relays[i].name === name)
-                return backend.relayPicked[i] === true
+                return root.car.relayPicked[i] === true
         return false
     }
 
@@ -31,7 +34,7 @@ Item {
     readonly property real railX: 26
     readonly property real syncX: railX + 14
     readonly property real advanceX: width - 74
-    readonly property real gap: Math.abs(backend.carriage - backend.position)
+    readonly property real gap: Math.abs(root.car.carriage - root.car.position)
 
     Rectangle {
         x: 12
@@ -57,7 +60,7 @@ Item {
             width: 2
             height: 16
             color: theme.foreground
-            rotation: backend.position * 40
+            rotation: root.car.position * 40
         }
     }
 
@@ -75,11 +78,11 @@ Item {
             id: unit
             required property int index
             readonly property real level: root.yFor(index * backend.floorHeight)
-            readonly property bool caught: backend.pawlEngaged && backend.advancerFloor === index
-            readonly property bool next: !backend.pawlEngaged && backend.advancerFloor === index && root.pawlOut
+            readonly property bool caught: root.car.pawlEngaged && root.car.advancerFloor === index
+            readonly property bool next: !root.car.pawlEngaged && root.car.advancerFloor === index && root.pawlOut
             readonly property int upRelay: backend.hallUpRelays[index]
             readonly property int downRelay: backend.hallDownRelays[index]
-            readonly property int carRelay: backend.carCallRelays[index]
+            readonly property int carRelay: root.car.carCallRelays[index]
 
             Rectangle {
                 x: root.railX - 6
@@ -110,7 +113,7 @@ Item {
                 y: unit.level - 15
                 spacing: 2
                 Contact { label: "U"; shown: unit.upRelay >= 0; lit: unit.upRelay >= 0 && backend.groupPicked[unit.upRelay] === true }
-                Contact { label: "C"; shown: true; lit: backend.relayPicked[unit.carRelay] === true }
+                Contact { label: "C"; shown: true; lit: root.car.relayPicked[unit.carRelay] === true }
                 Contact { label: "D"; shown: unit.downRelay >= 0; lit: unit.downRelay >= 0 && backend.groupPicked[unit.downRelay] === true }
             }
         }
@@ -119,8 +122,8 @@ Item {
     // The lost-motion link between the two carriages, with the solenoid unit
     // on it: the closer the carriages, the lower the speed pattern.
     Rectangle {
-        readonly property real upper: Math.min(root.yFor(backend.position), root.yFor(backend.carriage))
-        readonly property real lower: Math.max(root.yFor(backend.position), root.yFor(backend.carriage))
+        readonly property real upper: Math.min(root.yFor(root.car.position), root.yFor(root.car.carriage))
+        readonly property real lower: Math.max(root.yFor(root.car.position), root.yFor(root.car.carriage))
         x: root.advanceX - 8
         y: upper
         width: 2
@@ -130,13 +133,13 @@ Item {
     Rectangle {
         visible: root.gap > 0.2
         x: root.advanceX - 13
-        y: (root.yFor(backend.position) + root.yFor(backend.carriage)) / 2 - 8
+        y: (root.yFor(root.car.position) + root.yFor(root.car.carriage)) / 2 - 8
         width: 12
         height: 16
         radius: 2
-        color: backend.pawlEngaged
+        color: root.car.pawlEngaged
                ? Qt.rgba(theme.colors.orange.r, theme.colors.orange.g, theme.colors.orange.b,
-                         0.3 + 0.7 * (1 - Math.min(1, root.gap / backend.slowdownDistance)))
+                         0.3 + 0.7 * (1 - Math.min(1, root.gap / root.car.slowdownDistance)))
                : "transparent"
         border.color: theme.colors.orange
     }
@@ -145,7 +148,7 @@ Item {
     Rectangle {
         objectName: "syncCarriage"
         x: root.syncX
-        y: root.yFor(backend.position) - 4
+        y: root.yFor(root.car.position) - 4
         width: root.advanceX - root.syncX - 10
         height: 8
         radius: 1
@@ -164,7 +167,7 @@ Item {
     Rectangle {
         objectName: "advanceCarriage"
         x: root.advanceX
-        y: root.yFor(backend.carriage) - 5
+        y: root.yFor(root.car.carriage) - 5
         width: 44
         height: 10
         radius: 2

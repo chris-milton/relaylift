@@ -38,7 +38,49 @@ QVariantList describe(const RelayBank &bank) {
 
 } // namespace
 
+CarView::CarView(Backend *backend, int index) : QObject(backend), m_backend(backend), m_index(index) {
+    connect(backend, &Backend::frame, this, &CarView::frame);
+    connect(backend, &Backend::configChanged, this, &CarView::configChanged);
+    connect(backend, &Backend::relaysChanged, this, &CarView::relaysChanged);
+    connect(backend, &Backend::controlsChanged, this, &CarView::controlsChanged);
+}
+
+// The second car's view outlives the second car: until it is put back in
+// service it shows the first, and the window doesn't show it.
+const Elevator &CarView::car() const {
+    return m_backend->m_group.car(std::min(m_index, m_backend->m_group.carCount() - 1));
+}
+bool CarView::selected() const { return m_backend->m_selected == m_index; }
+QVariantList CarView::relays() const { return m_backend->m_relays[m_index]; }
+QVariantList CarView::carCallRelays() const { return m_backend->m_carCallRelays[m_index]; }
+QVariantList CarView::floorRelays() const { return m_backend->m_floorRelays[m_index]; }
+QVariantList CarView::relayPicked() const { return m_backend->m_picked[m_index]; }
+QVariantList CarView::relayCoil() const { return m_backend->m_coil[m_index]; }
+QVariantList CarView::relayForced() const { return m_backend->m_forced[m_index]; }
+
+double CarView::sillError() const {
+    const double h = m_backend->floorHeight();
+    return position() - std::round(position() / h) * h;
+}
+
+QVariantList CarView::drumBrushes() const {
+    QVariantList list;
+    for (int f = 0; f < m_backend->floors(); ++f)
+        list.append(QVariantMap{{"up", car().brushDown(f, 1)}, {"down", car().brushDown(f, -1)}});
+    return list;
+}
+
+void CarView::select() { m_backend->selectCar(m_index); }
+void CarView::carCall(int floor) { select(); m_backend->carCallOn(m_index, floor); }
+void CarView::doorOpen() { select(); m_backend->doorOpenOn(m_index); }
+void CarView::doorClose() { select(); m_backend->doorCloseOn(m_index); }
+void CarView::toggleStopSwitch() { select(); m_backend->toggleStopSwitchOn(m_index); }
+void CarView::toggleInspection() { select(); m_backend->toggleInspectionOn(m_index); }
+void CarView::inspectionRunning(int direction) { select(); m_backend->inspectionRunningOn(m_index, direction); }
+void CarView::forceRelay(int index, int how) { select(); m_backend->forceCarRelay(m_index, index, how); }
+
 Backend::Backend(QObject *parent) : QObject(parent) {
+    m_carViews = {new CarView(this, 0), new CarView(this, 1)};
     // About one frame of a 60 Hz display; the elapsed clock, not this
     // interval, decides how far the machine moves.
     m_timer.setInterval(16);
@@ -115,12 +157,7 @@ QVariantList Backend::carIndicators() const {
     return list;
 }
 
-QVariantList Backend::drumBrushes() const {
-    QVariantList list;
-    for (int f = 0; f < floors(); ++f)
-        list.append(QVariantMap{{"up", car().brushDown(f, 1)}, {"down", car().brushDown(f, -1)}});
-    return list;
-}
+QVariantList Backend::drumBrushes() const { return static_cast<CarView *>(m_carViews[m_selected])->drumBrushes(); }
 
 QVariantList Backend::carDirections() const {
     QVariantList list;
@@ -145,8 +182,12 @@ QVariantList Backend::waiting() const {
 
 bool Backend::soundWorks() const { return !m_sound || m_sound->working(); }
 
-void Backend::carCall(int floor) {
-    car().registerCarCall(floor);
+void Backend::carCall(int floor) { carCallOn(m_selected, floor); }
+
+void Backend::carCallOn(int c, int floor) {
+    if (c >= carCount())
+        return;
+    m_group.car(c).registerCarCall(floor);
     wake();
 }
 
@@ -155,18 +196,29 @@ void Backend::hallCall(int floor, int direction) {
     wake();
 }
 
-void Backend::doorOpen() {
-    car().pressDoorOpen();
+void Backend::doorOpen() { doorOpenOn(m_selected); }
+void Backend::doorClose() { doorCloseOn(m_selected); }
+void Backend::toggleStopSwitch() { toggleStopSwitchOn(m_selected); }
+
+void Backend::doorOpenOn(int c) {
+    if (c >= carCount())
+        return;
+    m_group.car(c).pressDoorOpen();
     wake();
 }
 
-void Backend::doorClose() {
-    car().pressDoorClose();
+void Backend::doorCloseOn(int c) {
+    if (c >= carCount())
+        return;
+    m_group.car(c).pressDoorClose();
     wake();
 }
 
-void Backend::toggleStopSwitch() {
-    car().setStopSwitch(!car().stopSwitch());
+void Backend::toggleStopSwitchOn(int c) {
+    if (c >= carCount())
+        return;
+    Elevator &e = m_group.car(c);
+    e.setStopSwitch(!e.stopSwitch());
     wake();
     emit controlsChanged();
 }
@@ -226,12 +278,16 @@ void Backend::setCarCount(int cars) {
     emit controlsChanged();
 }
 
+// Every car's panels are already built: selecting one only changes which
+// the keys and the load and machine room panels act on.
 void Backend::selectCar(int index) {
     if (index < 0 || index >= m_group.carCount() || index == m_selected)
         return;
     m_selected = index;
-    rebuild();
+    emit configChanged();
+    emit relaysChanged();
     emit controlsChanged();
+    emit frame();
 }
 
 void Backend::setExtraLoad(double kg) {
@@ -264,11 +320,27 @@ void Backend::setSoundOn(bool on) {
 }
 
 void Backend::forceRelay(bool group, int index, int how) {
-    RelayBank &bank = group ? m_group.bank() : car().bank();
+    if (!group) {
+        forceCarRelay(m_selected, index, how);
+        return;
+    }
+    RelayBank &bank = m_group.bank();
     if (index < 0 || index >= int(bank.relays().size()))
         return;
     bank.force(index, how);
     // The hand moves the armature at once.
+    m_group.advance(0.0005);
+    publish();
+    wake();
+}
+
+void Backend::forceCarRelay(int c, int index, int how) {
+    if (c >= carCount())
+        return;
+    RelayBank &bank = m_group.car(c).bank();
+    if (index < 0 || index >= int(bank.relays().size()))
+        return;
+    bank.force(index, how);
     m_group.advance(0.0005);
     publish();
     wake();
@@ -288,18 +360,27 @@ void Backend::setRatedSpeed(double metresPerSecond) {
     emit controlsChanged();
 }
 
-void Backend::toggleInspection() {
-    car().setInspection(!car().inspection());
+void Backend::toggleInspection() { toggleInspectionOn(m_selected); }
+void Backend::inspectionRunning(int direction) { inspectionRunningOn(m_selected, direction); }
+
+void Backend::toggleInspectionOn(int c) {
+    if (c >= carCount())
+        return;
+    Elevator &e = m_group.car(c);
+    e.setInspection(!e.inspection());
     wake();
     emit controlsChanged();
 }
 
-void Backend::inspectionRunning(int direction) {
-    if (!car().inspection())
-        direction = 0;
-    if (car().inspectionRun() == direction)
+void Backend::inspectionRunningOn(int c, int direction) {
+    if (c >= carCount())
         return;
-    car().setInspectionRun(std::clamp(direction, -1, 1));
+    Elevator &e = m_group.car(c);
+    if (!e.inspection())
+        direction = 0;
+    if (e.inspectionRun() == direction)
+        return;
+    e.setInspectionRun(std::clamp(direction, -1, 1));
     wake();
     emit controlsChanged();
 }
@@ -372,7 +453,8 @@ void Backend::rebuild() {
         m_group.car(c).setExtraLoad(m_extraLoad[c]);
         m_group.car(c).setRopeWear(m_ropeWear[c]);
     }
-    m_relays = describe(car().bank());
+    for (int c = 0; c < 2; ++c)
+        m_relays[c] = c < m_group.carCount() ? describe(m_group.car(c).bank()) : QVariantList{};
     m_groupRelays = describe(m_group.bank());
     m_dispatchRows.clear();
     if (m_group.carCount() > 1) {
@@ -390,19 +472,23 @@ void Backend::rebuild() {
         m_blown[c] = m_group.car(c).fusesBlown();
         m_governors[c] = m_group.car(c).governorTripped();
     }
-    m_carCallRelays.clear();
-    m_floorRelays.clear();
+    for (int c = 0; c < 2; ++c) {
+        m_carCallRelays[c].clear();
+        m_floorRelays[c].clear();
+        m_picked[c].clear();
+        m_coil[c].clear();
+        m_forced[c].clear();
+        for (int f = 0; c < m_group.carCount() && f < floors(); ++f) {
+            m_carCallRelays[c].append(m_group.car(c).carCallRelay(f));
+            m_floorRelays[c].append(m_group.car(c).floorRelay(f));
+        }
+    }
     m_hallUpRelays.clear();
     m_hallDownRelays.clear();
     for (int f = 0; f < floors(); ++f) {
-        m_carCallRelays.append(car().carCallRelay(f));
-        m_floorRelays.append(car().floorRelay(f));
         m_hallUpRelays.append(m_group.hallUpRelay(f));
         m_hallDownRelays.append(m_group.hallDownRelay(f));
     }
-    m_picked.clear();
-    m_coil.clear();
-    m_forced.clear();
     m_groupForced.clear();
     m_groupPicked.clear();
     m_groupCoil.clear();
@@ -429,11 +515,14 @@ void Backend::publish() {
     }
     sound(events);
 
-    QVariantList picked, coil, forced, groupPicked, groupCoil, groupForced;
-    for (const auto &relay : car().bank().relays()) {
-        picked.append(relay.picked);
-        coil.append(relay.coil);
-        forced.append(relay.forced);
+    std::array<QVariantList, 2> picked, coil, forced;
+    QVariantList groupPicked, groupCoil, groupForced;
+    for (int c = 0; c < m_group.carCount(); ++c) {
+        for (const auto &relay : m_group.car(c).bank().relays()) {
+            picked[c].append(relay.picked);
+            coil[c].append(relay.coil);
+            forced[c].append(relay.forced);
+        }
     }
     for (const auto &relay : m_group.bank().relays()) {
         groupPicked.append(relay.picked);

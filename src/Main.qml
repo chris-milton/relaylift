@@ -27,7 +27,11 @@ ApplicationWindow {
         { key: "selector", title: qsTr("Selector and stopping") },
         { key: "doors", title: qsTr("Doors") }
     ]
-    readonly property bool anyForced: backend.relayForced.some(f => f !== 0) || backend.groupForced.some(f => f !== 0)
+    readonly property bool anyForced: backend.groupForced.some(f => f !== 0)
+                                      || backend.cars.slice(0, backend.carCount).some(car => car.relayForced.some(f => f !== 0))
+    // Two cars' selectors and controllers side by side need a wide window
+    // (a 2560-pixel screen holds them); in a narrower one the window scrolls.
+    readonly property int duplexWidth: 2440
     // Feet per minute, the way these machines were rated.
     readonly property real fpm: 196.85
     readonly property bool acDrive: backend.driveKind === "ac" || backend.driveKind === "ac1"
@@ -40,11 +44,11 @@ ApplicationWindow {
 
     function number(value, decimals) { return Number(value).toLocaleString(Qt.locale(), 'f', decimals || 0) }
     function carLetter(car) { return car === 0 ? "A" : "B" }
-    function picked(name) {
-        const relays = backend.relays
+    function carPicked(car, name) {
+        const relays = car.relays
         for (let i = 0; i < relays.length; ++i)
             if (relays[i].name === name)
-                return backend.relayPicked[i] === true
+                return car.relayPicked[i] === true
         return false
     }
 
@@ -212,746 +216,465 @@ ApplicationWindow {
             }
         }
 
-        RowLayout {
+        Flickable {
+            id: scroller
             anchors.fill: parent
-            anchors.margins: 12
-            spacing: 12
+            contentWidth: Math.max(width, backend.carCount > 1 ? win.duplexWidth : 0)
+            contentHeight: height
+            interactive: contentWidth > width
+            boundsBehavior: Flickable.StopAtBounds
+            clip: true
+            ScrollBar.horizontal: ScrollBar { policy: scroller.interactive ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded }
 
-            Panel {
-                title: qsTr("Hoistway")
-                Layout.preferredWidth: backend.carCount > 1 ? 250 : 200
-                Layout.fillHeight: true
-
-                // How many floors the building has, beside the hoistway.
-                Stepper {
-                    objectName: "floors"
-                    x: parent.width - width
-                    y: -29
-                    value: backend.floors
-                    from: backend.minFloors
-                    to: backend.maxFloors
-                    hint: qsTr("Floors in the building; this machine was built for %1").arg(win.number(backend.builtFloors))
-                    onChanged: wanted => backend.setFloors(wanted)
-                }
-
-                ColumnLayout {
-                    anchors.fill: parent
-                    spacing: 8
-
-                    // The car position indicators, driven from the selector.
-                    // The header is as tall as the selector's, so the landings
-                    // and the floor bars line up across the two panels.
-                    RowLayout {
-                        Layout.alignment: Qt.AlignHCenter
-                        Layout.preferredHeight: win.headerHeight
-                        spacing: 16
-                        Repeater {
-                            model: backend.carCount
-                            delegate: RowLayout {
-                                id: indicator
-                                required property int index
-                                readonly property int direction: backend.carDirections[index] || 0
-                                spacing: 4
-                                Label {
-                                    text: "▼"
-                                    font.pixelSize: 14
-                                    color: indicator.direction < 0 ? theme.colors.red : theme.colors.selection
-                                }
-                                Label {
-                                    objectName: "indicator" + indicator.index
-                                    text: win.number((backend.carIndicators[indicator.index] || 0) + 1)
-                                    font.pixelSize: 26
-                                    font.bold: true
-                                    color: theme.colors.orange
-                                }
-                                Label {
-                                    text: "▲"
-                                    font.pixelSize: 14
-                                    color: indicator.direction > 0 ? theme.colors.green : theme.colors.selection
-                                }
-                            }
-                        }
-                    }
-                    HoistwayView {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                    }
-                }
-            }
-
-            Panel {
-                title: backend.selectorKind === "cams" ? qsTr("Hoistway cams") : backend.selectorKind === "drum" ? qsTr("Floor controller") : qsTr("Floor selector")
-                objectName: "selectorPanel"
-                Layout.preferredWidth: 240
-                Layout.fillHeight: true
-
-                ColumnLayout {
-                    anchors.fill: parent
-                    spacing: 8
-                    Label {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: win.headerHeight
-                        maximumLineCount: 3
-                        elide: Text.ElideRight
-                        verticalAlignment: Text.AlignVCenter
-                        wrapMode: Text.Wrap
-                        font.pixelSize: 11
-                        color: theme.colors.muted
-                        text: backend.selectorKind === "tape"
-                              ? qsTr("Tape-driven, to scale. The advancer runs ahead to the next floor the car can still stop at.")
-                              : backend.selectorKind === "selsyn"
-                                ? qsTr("Driven by a selsyn. The advance carriage leads by a slowdown distance; a pawl catches it at the stopping floor.")
-                                : backend.selectorKind === "drum"
-                                  ? qsTr("Drums turned by chain from the hoisting drum; a call lets its brush down, and the brush stops the car at its drum's notch.")
-                                : backend.selectorKind === "chain"
-                                  ? qsTr("Chain-driven, notched a floor at a time by car-top inductors passing the plates on the wall.")
-                                  : qsTr("Cams on the hoistway wall work a car-top switch; floor relays remember the floor ahead.")
-                    }
-                    Loader {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        sourceComponent: backend.selectorKind === "tape" ? tapeSelector
-                                         : backend.selectorKind === "selsyn" ? selsynSelector
-                                         : backend.selectorKind === "chain" ? chainSelector
-                                         : backend.selectorKind === "drum" ? drumSelector : camSelector
-                    }
-                }
-            }
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
+            RowLayout {
+                x: 12
+                y: 12
+                width: scroller.contentWidth - 24
+                height: scroller.contentHeight - 24 - (scroller.interactive ? 8 : 0)
                 spacing: 12
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 12
+                Panel {
+                    title: qsTr("Hoistway")
+                    Layout.preferredWidth: backend.carCount > 1 ? 250 : 200
+                    Layout.fillHeight: true
 
-                    Panel {
-                        title: qsTr("Machine")
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 330
-                        Layout.preferredHeight: 176
-
-                        ColumnLayout {
-                            anchors.fill: parent
-                            spacing: 4
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 8
-                                ComboBox {
-                                    id: machine
-                                    objectName: "machine"
-                                    Layout.fillWidth: true
-                                    Layout.maximumWidth: 300
-                                    implicitHeight: 40
-                                    Material.roundedScale: theme.radius
-                                    focusPolicy: Qt.NoFocus
-                                    model: backend.profiles.map(p => win.machineName(p.id))
-                                    currentIndex: backend.profileIndex
-                                    onActivated: index => backend.setProfile(index)
-                                    hoverEnabled: true
-                                    ToolTip.visible: hovered && !popup.visible
-                                    ToolTip.delay: 400
-                                    ToolTip.text: win.machineDescription(backend.profileId)
-                                }
-                            }
-                            RowLayout {
-                                spacing: 6
-                                Toggle {
-                                    objectName: "twoCars"
-                                    text: backend.carCount > 1 ? qsTr("Two cars") : qsTr("One car")
-                                    on: backend.carCount > 1
-                                    onClicked: backend.setCarCount(backend.carCount === 1 ? 2 : 1)
-                                }
-                                Toggle {
-                                    objectName: "passengers"
-                                    text: qsTr("Passengers")
-                                    on: backend.passengersOn
-                                    onClicked: backend.togglePassengers()
-                                }
-                                Toggle {
-                                    objectName: "sound"
-                                    text: backend.soundWorks ? qsTr("Sound") : qsTr("No sound device")
-                                    on: backend.soundOn && backend.soundWorks
-                                    onClicked: backend.setSoundOn(!backend.soundOn)
-                                }
-                            }
-                            SliderLine {
-                                id: speedSlider
-                                objectName: "speedSlider"
-                                label: qsTr("Rated speed")
-                                from: backend.minSpeed
-                                to: backend.maxSpeed
-                                stepSize: 25 / win.fpm
-                                reading: qsTr("%1 ft/min").arg(win.number(value * win.fpm))
-                                onMoved: backend.setRatedSpeed(value)
-                            }
-                        }
+                    // How many floors the building has, beside the hoistway.
+                    Stepper {
+                        objectName: "floors"
+                        x: parent.width - width
+                        y: -29
+                        value: backend.floors
+                        from: backend.minFloors
+                        to: backend.maxFloors
+                        hint: qsTr("Floors in the building; this machine was built for %1").arg(win.number(backend.builtFloors))
+                        onChanged: wanted => backend.setFloors(wanted)
                     }
 
-                    Panel {
-                        title: backend.carCount > 1 ? qsTr("Load and ropes, car %1").arg(win.carLetter(backend.selectedCar)) : qsTr("Load and ropes")
-                        Layout.preferredWidth: 290
-                        Layout.preferredHeight: 176
+                    ColumnLayout {
+                        anchors.fill: parent
+                        spacing: 8
 
-                        ColumnLayout {
-                            anchors.fill: parent
-                            spacing: 0
-                            SliderLine {
-                                id: loadSlider
-                                objectName: "loadSlider"
-                                label: qsTr("Freight")
-                                to: backend.capacity * 2.5
-                                stepSize: 25
-                                reading: qsTr("%1 kg").arg(win.number(value))
-                                onMoved: backend.setExtraLoad(value)
-                            }
-                            SliderLine {
-                                id: wearSlider
-                                objectName: "wearSlider"
-                                label: qsTr("Rope wear")
-                                to: 1
-                                stepSize: 0.05
-                                reading: qsTr("%1 %").arg(win.number(value * 100))
-                                onMoved: backend.setRopeWear(value)
-                            }
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 10
-                                Label {
-                                    objectName: "loadReading"
-                                    text: qsTr("%1 of %2 kg").arg(win.number(backend.load)).arg(win.number(backend.capacity))
-                                    font.pixelSize: 12
-                                    color: backend.load > backend.capacity ? theme.colors.red : theme.foreground
-                                }
-                                Label {
-                                    text: qsTr("%Ln riders", "", backend.passengers)
-                                    font.pixelSize: 12
-                                    color: theme.colors.muted
-                                }
-                                Label {
-                                    text: qsTr("stretch %1 mm").arg(win.number(backend.stretch * 1000))
-                                    font.pixelSize: 12
-                                    color: theme.colors.muted
+                        // The car position indicators, driven from the selector.
+                        // The header is as tall as the selector's, so the landings
+                        // and the floor bars line up across the two panels.
+                        RowLayout {
+                            Layout.alignment: Qt.AlignHCenter
+                            Layout.preferredHeight: win.headerHeight
+                            spacing: 16
+                            Repeater {
+                                model: backend.carCount
+                                delegate: RowLayout {
+                                    id: indicator
+                                    required property int index
+                                    readonly property int direction: backend.carDirections[index] || 0
+                                    spacing: 4
+                                    Label {
+                                        text: "▼"
+                                        font.pixelSize: 14
+                                        color: indicator.direction < 0 ? theme.colors.red : theme.colors.selection
+                                    }
+                                    Label {
+                                        objectName: "indicator" + indicator.index
+                                        text: win.number((backend.carIndicators[indicator.index] || 0) + 1)
+                                        font.pixelSize: 26
+                                        font.bold: true
+                                        color: theme.colors.orange
+                                    }
+                                    Label {
+                                        text: "▲"
+                                        font.pixelSize: 14
+                                        color: indicator.direction > 0 ? theme.colors.green : theme.colors.selection
+                                    }
                                 }
                             }
                         }
-                        Connections {
-                            target: backend
-                            function onControlsChanged() { panelsFollow() }
-                            function onConfigChanged() { panelsFollow() }
-                            function panelsFollow() {
+                        HoistwayView {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                        }
+                    }
+                }
+
+                Repeater {
+                    model: backend.carCount
+                    delegate: SelectorPanel {
+                        required property int index
+                        car: backend.cars[index]
+                    }
+                }
+
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    spacing: 12
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 12
+
+                        Panel {
+                            title: qsTr("Machine")
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 330
+                            Layout.preferredHeight: 176
+
+                            ColumnLayout {
+                                anchors.fill: parent
+                                spacing: 4
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+                                    ComboBox {
+                                        id: machine
+                                        objectName: "machine"
+                                        Layout.fillWidth: true
+                                        Layout.maximumWidth: 300
+                                        implicitHeight: 40
+                                        Material.roundedScale: theme.radius
+                                        focusPolicy: Qt.NoFocus
+                                        model: backend.profiles.map(p => win.machineName(p.id))
+                                        currentIndex: backend.profileIndex
+                                        onActivated: index => backend.setProfile(index)
+                                        hoverEnabled: true
+                                        ToolTip.visible: hovered && !popup.visible
+                                        ToolTip.delay: 400
+                                        ToolTip.text: win.machineDescription(backend.profileId)
+                                    }
+                                }
+                                RowLayout {
+                                    spacing: 6
+                                    Toggle {
+                                        objectName: "twoCars"
+                                        text: backend.carCount > 1 ? qsTr("Two cars") : qsTr("One car")
+                                        on: backend.carCount > 1
+                                        onClicked: backend.setCarCount(backend.carCount === 1 ? 2 : 1)
+                                    }
+                                    Toggle {
+                                        objectName: "passengers"
+                                        text: qsTr("Passengers")
+                                        on: backend.passengersOn
+                                        onClicked: backend.togglePassengers()
+                                    }
+                                    Toggle {
+                                        objectName: "sound"
+                                        text: backend.soundWorks ? qsTr("Sound") : qsTr("No sound device")
+                                        on: backend.soundOn && backend.soundWorks
+                                        onClicked: backend.setSoundOn(!backend.soundOn)
+                                    }
+                                }
+                                SliderLine {
+                                    id: speedSlider
+                                    objectName: "speedSlider"
+                                    label: qsTr("Rated speed")
+                                    from: backend.minSpeed
+                                    to: backend.maxSpeed
+                                    stepSize: 25 / win.fpm
+                                    reading: qsTr("%1 ft/min").arg(win.number(value * win.fpm))
+                                    onMoved: backend.setRatedSpeed(value)
+                                }
+                            }
+                        }
+
+                        Panel {
+                            title: backend.carCount > 1 ? qsTr("Load and ropes, car %1").arg(win.carLetter(backend.selectedCar)) : qsTr("Load and ropes")
+                            Layout.preferredWidth: 290
+                            Layout.preferredHeight: 176
+
+                            ColumnLayout {
+                                anchors.fill: parent
+                                spacing: 0
+                                SliderLine {
+                                    id: loadSlider
+                                    objectName: "loadSlider"
+                                    label: qsTr("Freight")
+                                    to: backend.capacity * 2.5
+                                    stepSize: 25
+                                    reading: qsTr("%1 kg").arg(win.number(value))
+                                    onMoved: backend.setExtraLoad(value)
+                                }
+                                SliderLine {
+                                    id: wearSlider
+                                    objectName: "wearSlider"
+                                    label: qsTr("Rope wear")
+                                    to: 1
+                                    stepSize: 0.05
+                                    reading: qsTr("%1 %").arg(win.number(value * 100))
+                                    onMoved: backend.setRopeWear(value)
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 10
+                                    Label {
+                                        objectName: "loadReading"
+                                        text: qsTr("%1 of %2 kg").arg(win.number(backend.load)).arg(win.number(backend.capacity))
+                                        font.pixelSize: 12
+                                        color: backend.load > backend.capacity ? theme.colors.red : theme.foreground
+                                    }
+                                    Label {
+                                        text: qsTr("%Ln riders", "", backend.passengers)
+                                        font.pixelSize: 12
+                                        color: theme.colors.muted
+                                    }
+                                    Label {
+                                        text: qsTr("stretch %1 mm").arg(win.number(backend.stretch * 1000))
+                                        font.pixelSize: 12
+                                        color: theme.colors.muted
+                                    }
+                                }
+                            }
+                            Connections {
+                                target: backend
+                                function onControlsChanged() { panelsFollow() }
+                                function onConfigChanged() { panelsFollow() }
+                                function panelsFollow() {
+                                    loadSlider.value = backend.extraLoad
+                                    wearSlider.value = backend.ropeWear
+                                    speedSlider.value = backend.ratedSpeed
+                                }
+                            }
+                            Component.onCompleted: {
                                 loadSlider.value = backend.extraLoad
                                 wearSlider.value = backend.ropeWear
                                 speedSlider.value = backend.ratedSpeed
                             }
                         }
-                        Component.onCompleted: {
-                            loadSlider.value = backend.extraLoad
-                            wearSlider.value = backend.ropeWear
-                            speedSlider.value = backend.ratedSpeed
-                        }
-                    }
 
-                    Panel {
-                        objectName: "machineRoom"
-                        title: qsTr("Machine room")
-                        Layout.preferredWidth: 300
-                        Layout.preferredHeight: 176
-
-                        ColumnLayout {
-                            anchors.fill: parent
-                            spacing: 4
-                            FaultLine {
-                                label: qsTr("Main fuses")
-                                value: backend.fusesBlown ? qsTr("blown") : qsTr("good")
-                                fault: backend.fusesBlown
-                                heat: backend.fusesBlown ? 0 : backend.fuseHeat
-                                action: qsTr("Replace")
-                                actionName: "replaceFuses"
-                                onTriggered: backend.replaceFuses()
-                            }
-                            FaultLine {
-                                label: qsTr("Overload")
-                                value: backend.overloadTripped ? qsTr("tripped") : qsTr("closed")
-                                fault: backend.overloadTripped
-                                heat: backend.motorHeat
-                                action: qsTr("Reset")
-                                actionName: "resetOverload"
-                                actionEnabled: backend.overloadTripped && backend.motorHeat <= 0.6
-                                onTriggered: backend.resetOverload()
-                            }
-                            FaultLine {
-                                label: qsTr("Governor")
-                                value: backend.governorTripped ? qsTr("tripped") : qsTr("set")
-                                fault: backend.governorTripped
-                                action: qsTr("Reset")
-                                actionName: "resetGovernor"
-                                actionEnabled: backend.governorTripped && Math.abs(backend.speed) < 0.01
-                                onTriggered: backend.resetGovernor()
-                            }
-                            FaultLine {
-                                label: qsTr("Car safeties")
-                                value: backend.safetiesSet ? qsTr("set on the rails") : backend.safetySwitchOpen ? qsTr("switch open") : qsTr("clear")
-                                fault: backend.safetiesSet || backend.safetySwitchOpen
-                                action: qsTr("Reset")
-                                actionName: "resetSafetySwitch"
-                                actionEnabled: backend.safetySwitchOpen
-                                hint: backend.safetiesSet ? qsTr("Reset the governor and the switch, then run up on inspection to free the safeties.") : ""
-                                onTriggered: backend.resetSafetySwitch()
-                            }
-                            FaultLine {
-                                label: qsTr("Final limits")
-                                value: backend.finalLimit ? qsTr("open") : qsTr("made")
-                                fault: backend.finalLimit
-                                action: ""
-                            }
-                        }
-                    }
-
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 12
-
-                    Panel {
-                        title: backend.driveKind === "ac" ? qsTr("Two-speed AC drive")
-                               : backend.driveKind === "ac1" ? qsTr("Single-speed AC drive") : qsTr("Motor-generator drive")
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: win.stationHeight
-
-                        RowLayout {
-                            anchors.fill: parent
-                            spacing: 10
-
-                            DialMeter {
-                                visible: !win.acDrive
-                                label: qsTr("Generator")
-                                value: backend.generatorVoltage
-                                minimum: -1
-                                maximum: 1
-                                reading: qsTr("%1 V").arg(win.number(Math.round(backend.generatorVoltage * 240) || 0))
-                            }
-                            DialMeter {
-                                visible: win.acDrive
-                                // The single-speed motor is across the line or off.
-                                readonly property bool across: backend.driveKind === "ac1" && win.picked("BK")
-                                label: qsTr("Winding")
-                                value: win.picked("F") || across ? 1 : win.picked("S") ? 0.25 : 0
-                                reading: across ? qsTr("on the line") : win.picked("F") ? qsTr("fast") : win.picked("S") ? qsTr("slow") : qsTr("off")
-                            }
-                            DialMeter {
-                                label: qsTr("Car")
-                                value: Math.abs(backend.speed)
-                                maximum: backend.ratedSpeed * 1.35
-                                reading: qsTr("%1 ft/min").arg(win.number(Math.abs(backend.speed) * win.fpm))
-                            }
+                        Panel {
+                            objectName: "machineRoom"
+                            title: qsTr("Machine room")
+                            Layout.preferredWidth: 300
+                            Layout.preferredHeight: 176
 
                             ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 3
-                                StatusLine {
-                                    label: qsTr("Brake")
-                                    value: backend.brakeSlipping ? qsTr("slipping") : win.picked("BK") ? qsTr("lifted") : qsTr("set")
-                                    lit: win.picked("BK")
-                                    warn: backend.brakeSlipping
+                                anchors.fill: parent
+                                spacing: 4
+                                FaultLine {
+                                    label: qsTr("Main fuses")
+                                    value: backend.fusesBlown ? qsTr("blown") : qsTr("good")
+                                    fault: backend.fusesBlown
+                                    heat: backend.fusesBlown ? 0 : backend.fuseHeat
+                                    action: qsTr("Replace")
+                                    actionName: "replaceFuses"
+                                    onTriggered: backend.replaceFuses()
                                 }
-                                StatusLine {
-                                    label: qsTr("Current")
-                                    value: qsTr("%1 %").arg(win.number(backend.motorCurrent * 100))
-                                    lit: backend.motorCurrent > 0.05
-                                    warn: backend.motorCurrent > 2
+                                FaultLine {
+                                    label: qsTr("Overload")
+                                    value: backend.overloadTripped ? qsTr("tripped") : qsTr("closed")
+                                    fault: backend.overloadTripped
+                                    heat: backend.motorHeat
+                                    action: qsTr("Reset")
+                                    actionName: "resetOverload"
+                                    actionEnabled: backend.overloadTripped && backend.motorHeat <= 0.6
+                                    onTriggered: backend.resetOverload()
                                 }
-                                StatusLine {
-                                    visible: !win.acDrive
-                                    label: qsTr("MG set")
-                                    value: qsTr("%1 rpm").arg(win.number(backend.mgSpeed * 1150))
-                                    lit: backend.mgSpeed > 0.92
+                                FaultLine {
+                                    label: qsTr("Governor")
+                                    value: backend.governorTripped ? qsTr("tripped") : qsTr("set")
+                                    fault: backend.governorTripped
+                                    action: qsTr("Reset")
+                                    actionName: "resetGovernor"
+                                    actionEnabled: backend.governorTripped && Math.abs(backend.speed) < 0.01
+                                    onTriggered: backend.resetGovernor()
                                 }
-                                StatusLine {
-                                    label: qsTr("Doors")
-                                    value: backend.door <= 0 ? qsTr("closed") : backend.door >= 1 ? qsTr("open")
-                                           : win.picked("DO") ? qsTr("opening") : qsTr("closing")
-                                    lit: backend.door > 0
+                                FaultLine {
+                                    label: qsTr("Car safeties")
+                                    value: backend.safetiesSet ? qsTr("set on the rails") : backend.safetySwitchOpen ? qsTr("switch open") : qsTr("clear")
+                                    fault: backend.safetiesSet || backend.safetySwitchOpen
+                                    action: qsTr("Reset")
+                                    actionName: "resetSafetySwitch"
+                                    actionEnabled: backend.safetySwitchOpen
+                                    hint: backend.safetiesSet ? qsTr("Reset the governor and the switch, then run up on inspection to free the safeties.") : ""
+                                    onTriggered: backend.resetSafetySwitch()
                                 }
-                                StatusLine {
-                                    objectName: "leveling"
-                                    label: qsTr("Sill")
-                                    readonly property real error: backend.sillError * 1000
-                                    // Only means something near a landing.
-                                    value: Math.abs(error) > 300 || Math.abs(backend.speed) > 0.05 ? "–"
-                                           : qsTr("%1 mm").arg((error >= 0 ? "+" : "") + win.number(error))
-                                    lit: Math.abs(error) < 7
-                                }
-                                StatusLine {
-                                    label: qsTr("Clock")
-                                    value: backend.paused ? qsTr("paused")
-                                           : qsTr("%1 × speed").arg(win.number(backend.timeScale, backend.timeScale < 1 ? 2 : 0))
-                                    lit: !backend.paused
-                                }
-                            }
-                        }
-                    }
-
-                    Panel {
-                        title: backend.carCount > 1 ? qsTr("Car station, car %1").arg(win.carLetter(backend.selectedCar)) : qsTr("Car station")
-                        Layout.preferredWidth: 250
-                        Layout.preferredHeight: win.stationHeight
-
-                        ColumnLayout {
-                            anchors.fill: parent
-                            spacing: 6
-
-                            GridLayout {
-                                Layout.alignment: Qt.AlignHCenter
-                                columns: win.stationColumns
-                                rowSpacing: backend.floors > 12 ? 4 : 5
-                                columnSpacing: backend.floors > 10 ? 4 : 5
-                                Repeater {
-                                    // Highest floor first, the way a car station reads.
-                                    model: backend.floors
-                                    delegate: CarButton {
-                                        required property int index
-                                        implicitWidth: win.stationButtonWidth
-                                        implicitHeight: win.stationButtonHeight
-                                        readonly property int floor: backend.floors - 1 - index
-                                        objectName: "carButton" + floor
-                                        text: win.number(floor + 1)
-                                        lit: backend.relayPicked[backend.carCallRelays[floor]] === true
-                                        onClicked: backend.carCall(floor)
-                                    }
-                                }
-                            }
-                            RowLayout {
-                                Layout.alignment: Qt.AlignHCenter
-                                spacing: 5
-                                CarButton { text: "◀▶"; onClicked: backend.doorOpen() }
-                                CarButton { text: "▶◀"; onClicked: backend.doorClose() }
-                                CarButton {
-                                    objectName: "stopSwitch"
-                                    text: qsTr("Stop")
-                                    implicitWidth: 64
-                                    lit: !backend.stopSwitch
-                                    litColor: theme.colors.red
-                                    onClicked: backend.toggleStopSwitch()
-                                }
-                            }
-                            // The car-top inspection station: its switch, and
-                            // the UP and DOWN buttons, live only while held.
-                            RowLayout {
-                                Layout.alignment: Qt.AlignHCenter
-                                spacing: 5
-                                Toggle {
-                                    objectName: "inspection"
-                                    text: qsTr("Inspection")
-                                    on: backend.inspection
-                                    implicitHeight: 28
-                                    onClicked: backend.toggleInspection()
-                                }
-                                HoldButton {
-                                    objectName: "inspectUp"
-                                    text: "▲"
-                                    enabled: backend.inspection
-                                    held: backend.inspectionRun > 0
-                                    onPressChanged: backend.inspectionRunning(pressedNow ? 1 : 0)
-                                }
-                                HoldButton {
-                                    objectName: "inspectDown"
-                                    text: "▼"
-                                    enabled: backend.inspection
-                                    held: backend.inspectionRun < 0
-                                    onPressChanged: backend.inspectionRunning(pressedNow ? -1 : 0)
+                                FaultLine {
+                                    label: qsTr("Final limits")
+                                    value: backend.finalLimit ? qsTr("open") : qsTr("made")
+                                    fault: backend.finalLimit
+                                    action: ""
                                 }
                             }
                         }
+
                     }
-                }
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    spacing: 12
-
-                    ColumnLayout {
+                    RowLayout {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         spacing: 12
 
-                        Panel {
-                            title: backend.carCount > 1 ? qsTr("Relay panel, car %1").arg(win.carLetter(backend.selectedCar)) : qsTr("Relay panel")
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: relayFlow.implicitHeight + 44
-
-                            RowLayout {
-                                x: parent.width - width
-                                y: -26
-                                spacing: 8
-                                Label {
-                                    text: qsTr("Click a relay to hold it in by hand, right-click to wedge it out")
-                                    font.pixelSize: 11
-                                    color: theme.colors.muted
-                                }
-                                Toggle {
-                                    visible: win.anyForced
-                                    text: qsTr("Hands off")
-                                    implicitHeight: 22
-                                    on: true
-                                    onClicked: backend.releaseRelays()
-                                }
-                            }
-
-                            // Each group of relays is a box of its own, and the boxes
-                            // sit side by side as far as the panel is wide.
-                            Flow {
-                                id: relayFlow
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                spacing: 14
-
-                                Repeater {
-                                    model: win.groups
-                                    delegate: Column {
-                                        id: group
-                                        required property var modelData
-                                        // The drum controller has no selector relays: no empty heading.
-                                        visible: backend.relays.some(relay => relay.group === modelData.key)
-                                        spacing: 4
-                                        Label {
-                                            text: group.modelData.title
-                                            font.pixelSize: 11
-                                            color: theme.colors.muted
-                                        }
-                                        Flow {
-                                            width: Math.min(implicitWidthHint, relayFlow.width)
-                                            readonly property real implicitWidthHint: {
-                                                let n = 0
-                                                for (const relay of backend.relays)
-                                                    if (relay.group === group.modelData.key) ++n
-                                                return n * 55
-                                            }
-                                            spacing: 5
-                                            Repeater {
-                                                model: backend.relays
-                                                delegate: RelayCard {
-                                                    required property var modelData
-                                                    required property int index
-                                                    visible: modelData.group === group.modelData.key
-                                                    objectName: "relay_" + modelData.name
-                                                    name: modelData.name
-                                                    description: win.describe(modelData.name, modelData.floor)
-                                                    coil: backend.relayCoil[index] === true
-                                                    picked: backend.relayPicked[index] === true
-                                                    forced: backend.relayForced[index] || 0
-                                                    onForce: how => backend.forceRelay(false, index, how)
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // The call relays, a row each for car, up and down
-                                // calls, with the floors in columns.
-                                Column {
-                                    spacing: 4
-                                    Label {
-                                        text: qsTr("Call registration")
-                                        font.pixelSize: 11
-                                        color: theme.colors.muted
-                                    }
-                                    Repeater {
-                                        // With two cars the hall call relays are the
-                                        // dispatcher's, and sit on its panel.
-                                        model: backend.carCount > 1
-                                               ? [{ relays: backend.carCallRelays, hall: false }]
-                                               : [{ relays: backend.carCallRelays, hall: false },
-                                                  { relays: backend.hallUpRelays, hall: true },
-                                                  { relays: backend.hallDownRelays, hall: true }]
-                                        delegate: Flow {
-                                            id: callRow
-                                            required property var modelData
-                                            // Wraps in a narrow panel; the rows line up when they don't.
-                                            width: Math.min(relayFlow.width, modelData.relays.length * 41 - 3)
-                                            spacing: 3
-                                            Repeater {
-                                                model: callRow.modelData.relays
-                                                delegate: Item {
-                                                    id: slot
-                                                    required property var modelData
-                                                    readonly property bool hall: callRow.modelData.hall
-                                                    readonly property var info: modelData >= 0 ? (hall ? backend.groupRelays : backend.relays)[modelData] : null
-                                                    implicitWidth: 38
-                                                    implicitHeight: 40
-                                                    RelayCard {
-                                                        visible: slot.info !== null
-                                                        compact: true
-                                                        name: slot.info ? slot.info.name : ""
-                                                        description: slot.info ? win.describe(slot.info.name, slot.info.floor) : ""
-                                                        coil: slot.info !== null && (slot.hall ? backend.groupCoil : backend.relayCoil)[slot.modelData] === true
-                                                        picked: slot.info !== null && (slot.hall ? backend.groupPicked : backend.relayPicked)[slot.modelData] === true
-                                                        forced: slot.info !== null ? ((slot.hall ? backend.groupForced : backend.relayForced)[slot.modelData] || 0) : 0
-                                                        onForce: how => backend.forceRelay(slot.hall, slot.modelData, how)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        Panel {
-                            title: qsTr("Sequence")
+                        ColumnLayout {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            Layout.minimumHeight: 70
+                            spacing: 12
 
-                            ListView {
-                                id: log
-                                objectName: "log"
-                                anchors.fill: parent
-                                clip: true
-                                model: backend.log
-                                spacing: 1
-                                delegate: RowLayout {
-                                    id: entry
-                                    required property var modelData
-                                    readonly property string relay: entry.modelData.name
-                                    width: ListView.view.width
-                                    spacing: 12
-                                    Label {
-                                        Layout.preferredWidth: 70
-                                        text: qsTr("%1 s").arg(win.number(entry.modelData.time, 3))
-                                        font.family: "monospace"
-                                        font.pixelSize: 12
-                                        color: theme.colors.muted
-                                    }
-                                    Label {
-                                        Layout.preferredWidth: 50
-                                        text: (backend.carCount > 1 && entry.modelData.car >= 0 ? win.carLetter(entry.modelData.car) + "·" : "") + entry.relay
-                                        font.bold: true
-                                        font.pixelSize: 12
-                                        color: entry.modelData.picked ? theme.accent : theme.foreground
-                                    }
-                                    Label {
-                                        Layout.preferredWidth: 90
-                                        text: entry.modelData.picked ? qsTr("picked up") : qsTr("dropped out")
-                                        font.pixelSize: 12
-                                    }
-                                    Label {
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 12
+                                Repeater {
+                                    model: backend.carCount
+                                    delegate: CarControls {
+                                        required property int index
+                                        car: backend.cars[index]
                                         Layout.fillWidth: true
-                                        text: win.describe(entry.relay, parseInt(entry.relay.replace(/^[AB]/, "")) - 1).split(":")[0]
-                                        elide: Text.ElideRight
-                                        font.pixelSize: 12
-                                        color: theme.colors.muted
+                                        Layout.preferredWidth: 700
+                                        Layout.alignment: Qt.AlignTop
                                     }
                                 }
                             }
-                            Label {
-                                anchors.centerIn: parent
-                                width: parent.width
-                                horizontalAlignment: Text.AlignHCenter
-                                wrapMode: Text.Wrap
-                                visible: log.count === 0
-                                text: qsTr("Press a floor number to place a car call, T for some traffic, or P for passengers")
-                                color: theme.colors.muted
+
+                            Panel {
+                                title: qsTr("Sequence")
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                Layout.minimumHeight: 70
+
+                                ListView {
+                                    id: log
+                                    objectName: "log"
+                                    anchors.fill: parent
+                                    clip: true
+                                    model: backend.log
+                                    spacing: 1
+                                    delegate: RowLayout {
+                                        id: entry
+                                        required property var modelData
+                                        readonly property string relay: entry.modelData.name
+                                        width: ListView.view.width
+                                        spacing: 12
+                                        Label {
+                                            Layout.preferredWidth: 70
+                                            text: qsTr("%1 s").arg(win.number(entry.modelData.time, 3))
+                                            font.family: "monospace"
+                                            font.pixelSize: 12
+                                            color: theme.colors.muted
+                                        }
+                                        Label {
+                                            Layout.preferredWidth: 50
+                                            text: (backend.carCount > 1 && entry.modelData.car >= 0 ? win.carLetter(entry.modelData.car) + "·" : "") + entry.relay
+                                            font.bold: true
+                                            font.pixelSize: 12
+                                            color: entry.modelData.picked ? theme.accent : theme.foreground
+                                        }
+                                        Label {
+                                            Layout.preferredWidth: 90
+                                            text: entry.modelData.picked ? qsTr("picked up") : qsTr("dropped out")
+                                            font.pixelSize: 12
+                                        }
+                                        Label {
+                                            Layout.fillWidth: true
+                                            text: win.describe(entry.relay, parseInt(entry.relay.replace(/^[AB]/, "")) - 1).split(":")[0]
+                                            elide: Text.ElideRight
+                                            font.pixelSize: 12
+                                            color: theme.colors.muted
+                                        }
+                                    }
+                                }
+                                Label {
+                                    anchors.centerIn: parent
+                                    width: parent.width
+                                    horizontalAlignment: Text.AlignHCenter
+                                    wrapMode: Text.Wrap
+                                    visible: log.count === 0
+                                    text: qsTr("Press a floor number to place a car call, T for some traffic, or P for passengers")
+                                    color: theme.colors.muted
+                                }
                             }
                         }
-                    }
 
-                    // The duplex's dispatcher panel: its supervisory relays, and a
-                    // row for each floor with that floor's hall call relays and,
-                    // for each car, the relays that give it those calls.
-                    Panel {
-                        objectName: "dispatcher"
-                        visible: backend.carCount > 1
-                        title: qsTr("Dispatcher")
-                        Layout.preferredWidth: 252
-                        Layout.fillHeight: true
+                        // The duplex's dispatcher panel: its supervisory relays, and a
+                        // row for each floor with that floor's hall call relays and,
+                        // for each car, the relays that give it those calls.
+                        Panel {
+                            objectName: "dispatcher"
+                            visible: backend.carCount > 1
+                            title: qsTr("Dispatcher")
+                            Layout.preferredWidth: 252
+                            Layout.fillHeight: true
 
-                        Column {
-                            id: dispatcherColumn
-                            // Each floor's row as tall as fits the panel, up to full size.
-                            readonly property int slot: Math.max(14, Math.min(30, Math.floor((parent.height - 66) / backend.floors) - 3))
-                            spacing: 3
-                            Flow {
-                                width: 228
+                            Column {
+                                id: dispatcherColumn
+                                // Each floor's row as tall as fits the panel, up to full size.
+                                readonly property int slot: Math.max(14, Math.min(30, Math.floor((parent.height - 66) / backend.floors) - 3))
                                 spacing: 3
-                                Repeater {
-                                    model: backend.groupRelays
-                                    delegate: RelayCard {
-                                        required property var modelData
-                                        required property int index
-                                        visible: modelData.group === "supervisory"
-                                        compact: true
-                                        name: modelData.name
-                                        description: win.describe(modelData.name, modelData.floor)
-                                        coil: backend.groupCoil[index] === true
-                                        picked: backend.groupPicked[index] === true
-                                        forced: backend.groupForced[index] || 0
-                                        onForce: how => backend.forceRelay(true, index, how)
-                                    }
-                                }
-                            }
-                            Item { width: 1; height: 4 }
-                            Row {
-                                spacing: 3
-                                Repeater {
-                                    model: ["", qsTr("Hall"), "", "A▲", "A▼", "B▲", "B▼"]
-                                    delegate: Label {
-                                        required property string modelData
-                                        required property int index
-                                        width: index === 0 ? 20 : dispatcherColumn.slot
-                                        horizontalAlignment: Text.AlignHCenter
-                                        text: modelData
-                                        font.pixelSize: dispatcherColumn.slot < 24 ? 9 : 10
-                                        font.bold: true
-                                        color: (index === 3 || index === 4) && backend.selectedCar === 0
-                                               || (index === 5 || index === 6) && backend.selectedCar === 1 ? theme.accent : theme.colors.muted
-                                    }
-                                }
-                            }
-                            Repeater {
-                                // Highest floor first, like the hoistway.
-                                model: backend.floors
-                                delegate: Row {
-                                    id: floorRow
-                                    required property int index
-                                    readonly property int floor: backend.floors - 1 - index
-                                    readonly property var relays: [backend.hallUpRelays[floor], backend.hallDownRelays[floor]]
-                                        .concat(backend.dispatchRows.map(row => row.relays[floor]))
+                                Flow {
+                                    width: 228
                                     spacing: 3
-                                    Label {
-                                        width: 20
-                                        height: dispatcherColumn.slot
-                                        verticalAlignment: Text.AlignVCenter
-                                        text: win.number(floorRow.floor + 1)
-                                        font.pixelSize: 11
-                                        font.bold: true
-                                    }
                                     Repeater {
-                                        model: floorRow.relays
-                                        delegate: Item {
-                                            id: dispatchSlot
+                                        model: backend.groupRelays
+                                        delegate: RelayCard {
                                             required property var modelData
                                             required property int index
-                                            readonly property bool present: modelData !== undefined && modelData >= 0
-                                            width: dispatcherColumn.slot
+                                            visible: modelData.group === "supervisory"
+                                            compact: true
+                                            name: modelData.name
+                                            description: win.describe(modelData.name, modelData.floor)
+                                            coil: backend.groupCoil[index] === true
+                                            picked: backend.groupPicked[index] === true
+                                            forced: backend.groupForced[index] || 0
+                                            onForce: how => backend.forceRelay(true, index, how)
+                                        }
+                                    }
+                                }
+                                Item { width: 1; height: 4 }
+                                Row {
+                                    spacing: 3
+                                    Repeater {
+                                        model: ["", qsTr("Hall"), "", "A▲", "A▼", "B▲", "B▼"]
+                                        delegate: Label {
+                                            required property string modelData
+                                            required property int index
+                                            width: index === 0 ? 20 : dispatcherColumn.slot
+                                            horizontalAlignment: Text.AlignHCenter
+                                            text: modelData
+                                            font.pixelSize: dispatcherColumn.slot < 24 ? 9 : 10
+                                            font.bold: true
+                                            color: (index === 3 || index === 4) && backend.selectedCar === 0
+                                                   || (index === 5 || index === 6) && backend.selectedCar === 1 ? theme.accent : theme.colors.muted
+                                        }
+                                    }
+                                }
+                                Repeater {
+                                    // Highest floor first, like the hoistway.
+                                    model: backend.floors
+                                    delegate: Row {
+                                        id: floorRow
+                                        required property int index
+                                        readonly property int floor: backend.floors - 1 - index
+                                        readonly property var relays: [backend.hallUpRelays[floor], backend.hallDownRelays[floor]]
+                                            .concat(backend.dispatchRows.map(row => row.relays[floor]))
+                                        spacing: 3
+                                        Label {
+                                            width: 20
                                             height: dispatcherColumn.slot
-                                            RelayCard {
-                                                // Drawn small enough for every floor to fit.
-                                                scale: dispatcherColumn.slot / 30
-                                                transformOrigin: Item.TopLeft
-                                                objectName: dispatchSlot.present ? "dispatch_" + backend.groupRelays[dispatchSlot.modelData].name : ""
-                                                visible: dispatchSlot.present
-                                                tiny: true
-                                                name: dispatchSlot.present ? backend.groupRelays[dispatchSlot.modelData].name.replace(/^[AB]/, "") : ""
-                                                description: dispatchSlot.present ? win.describe(backend.groupRelays[dispatchSlot.modelData].name, backend.groupRelays[dispatchSlot.modelData].floor) : ""
-                                                coil: dispatchSlot.present && backend.groupCoil[dispatchSlot.modelData] === true
-                                                picked: dispatchSlot.present && backend.groupPicked[dispatchSlot.modelData] === true
-                                                forced: dispatchSlot.present ? (backend.groupForced[dispatchSlot.modelData] || 0) : 0
-                                                onForce: how => backend.forceRelay(true, dispatchSlot.modelData, how)
+                                            verticalAlignment: Text.AlignVCenter
+                                            text: win.number(floorRow.floor + 1)
+                                            font.pixelSize: 11
+                                            font.bold: true
+                                        }
+                                        Repeater {
+                                            model: floorRow.relays
+                                            delegate: Item {
+                                                id: dispatchSlot
+                                                required property var modelData
+                                                required property int index
+                                                readonly property bool present: modelData !== undefined && modelData >= 0
+                                                width: dispatcherColumn.slot
+                                                height: dispatcherColumn.slot
+                                                RelayCard {
+                                                    // Drawn small enough for every floor to fit.
+                                                    scale: dispatcherColumn.slot / 30
+                                                    transformOrigin: Item.TopLeft
+                                                    objectName: dispatchSlot.present ? "dispatch_" + backend.groupRelays[dispatchSlot.modelData].name : ""
+                                                    visible: dispatchSlot.present
+                                                    tiny: true
+                                                    name: dispatchSlot.present ? backend.groupRelays[dispatchSlot.modelData].name.replace(/^[AB]/, "") : ""
+                                                    description: dispatchSlot.present ? win.describe(backend.groupRelays[dispatchSlot.modelData].name, backend.groupRelays[dispatchSlot.modelData].floor) : ""
+                                                    coil: dispatchSlot.present && backend.groupCoil[dispatchSlot.modelData] === true
+                                                    picked: dispatchSlot.present && backend.groupPicked[dispatchSlot.modelData] === true
+                                                    forced: dispatchSlot.present ? (backend.groupForced[dispatchSlot.modelData] || 0) : 0
+                                                    onForce: how => backend.forceRelay(true, dispatchSlot.modelData, how)
+                                                }
                                             }
                                         }
                                     }
@@ -964,11 +687,6 @@ ApplicationWindow {
         }
     }
 
-    Component { id: tapeSelector; TapeSelector {} }
-    Component { id: selsynSelector; SelsynSelector {} }
-    Component { id: camSelector; CamSelector {} }
-    Component { id: chainSelector; ChainSelector {} }
-    Component { id: drumSelector; DrumSelector {} }
 
     Popup {
         id: help
@@ -1038,9 +756,361 @@ ApplicationWindow {
         }
     }
 
+    // A car's selector, the rows lined up with the hoistway's landings.
+    component SelectorPanel: Panel {
+        id: selectorPanel
+        required property var car
+        readonly property string kind: backend.selectorKind
+        title: {
+            const title = kind === "cams" ? qsTr("Hoistway cams") : kind === "drum" ? qsTr("Floor controller") : qsTr("Floor selector")
+            return backend.carCount > 1 ? qsTr("%1, car %2").arg(title).arg(win.carLetter(car.index)) : title
+        }
+        marked: backend.carCount > 1 && car.selected
+        objectName: "selectorPanel" + (car.index > 0 ? car.index : "")
+
+        Layout.preferredWidth: 240
+        Layout.fillHeight: true
+
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 8
+            Label {
+                Layout.fillWidth: true
+                Layout.preferredHeight: win.headerHeight
+                maximumLineCount: 3
+                elide: Text.ElideRight
+                verticalAlignment: Text.AlignVCenter
+                wrapMode: Text.Wrap
+                font.pixelSize: 11
+                color: theme.colors.muted
+                text: backend.selectorKind === "tape"
+                      ? qsTr("Tape-driven, to scale. The advancer runs ahead to the next floor the car can still stop at.")
+                      : backend.selectorKind === "selsyn"
+                        ? qsTr("Driven by a selsyn. The advance carriage leads by a slowdown distance; a pawl catches it at the stopping floor.")
+                        : backend.selectorKind === "drum"
+                          ? qsTr("Drums turned by chain from the hoisting drum; a call lets its brush down, and the brush stops the car at its drum's notch.")
+                        : backend.selectorKind === "chain"
+                          ? qsTr("Chain-driven, notched a floor at a time by car-top inductors passing the plates on the wall.")
+                          : qsTr("Cams on the hoistway wall work a car-top switch; floor relays remember the floor ahead.")
+            }
+            Loader {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                sourceComponent: selectorPanel.kind === "tape" ? tapeSelector
+                                 : selectorPanel.kind === "selsyn" ? selsynSelector
+                                 : selectorPanel.kind === "chain" ? chainSelector
+                                 : selectorPanel.kind === "drum" ? drumSelector : camSelector
+            }
+        }
+
+        Component { id: tapeSelector; TapeSelector { car: selectorPanel.car } }
+        Component { id: selsynSelector; SelsynSelector { car: selectorPanel.car } }
+        Component { id: camSelector; CamSelector { car: selectorPanel.car } }
+        Component { id: chainSelector; ChainSelector { car: selectorPanel.car } }
+        Component { id: drumSelector; DrumSelector { car: selectorPanel.car } }
+    }
+
+    // One car's drive, car station and relay panel. With two cars the window
+    // shows a set for each, side by side; the selected car's titles are lit.
+    component CarControls: ColumnLayout {
+        id: controls
+        required property var car
+        readonly property bool marked: backend.carCount > 1 && car.selected
+        function titled(title) { return backend.carCount > 1 ? qsTr("%1, car %2").arg(title).arg(win.carLetter(car.index)) : title }
+        function picked(name) { return win.carPicked(car, name) }
+        spacing: 12
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 12
+
+
+            Panel {
+                title: controls.titled(backend.driveKind === "ac" ? qsTr("Two-speed AC drive")
+                       : backend.driveKind === "ac1" ? qsTr("Single-speed AC drive") : qsTr("Motor-generator drive"))
+                marked: controls.marked
+                Layout.fillWidth: true
+                Layout.minimumWidth: 420
+                Layout.preferredHeight: win.stationHeight
+
+                RowLayout {
+                    anchors.fill: parent
+                    spacing: 10
+
+                    DialMeter {
+                        visible: !win.acDrive
+                        label: qsTr("Generator")
+                        value: controls.car.generatorVoltage
+                        minimum: -1
+                        maximum: 1
+                        reading: qsTr("%1 V").arg(win.number(Math.round(controls.car.generatorVoltage * 240) || 0))
+                    }
+                    DialMeter {
+                        visible: win.acDrive
+                        // The single-speed motor is across the line or off.
+                        readonly property bool across: backend.driveKind === "ac1" && controls.picked("BK")
+                        label: qsTr("Winding")
+                        value: controls.picked("F") || across ? 1 : controls.picked("S") ? 0.25 : 0
+                        reading: across ? qsTr("on the line") : controls.picked("F") ? qsTr("fast") : controls.picked("S") ? qsTr("slow") : qsTr("off")
+                    }
+                    DialMeter {
+                        label: qsTr("Car")
+                        value: Math.abs(controls.car.speed)
+                        maximum: backend.ratedSpeed * 1.35
+                        reading: qsTr("%1 ft/min").arg(win.number(Math.abs(controls.car.speed) * win.fpm))
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 3
+                        StatusLine {
+                            label: qsTr("Brake")
+                            value: controls.car.brakeSlipping ? qsTr("slipping") : controls.picked("BK") ? qsTr("lifted") : qsTr("set")
+                            lit: controls.picked("BK")
+                            warn: controls.car.brakeSlipping
+                        }
+                        StatusLine {
+                            label: qsTr("Current")
+                            value: qsTr("%1 %").arg(win.number(controls.car.motorCurrent * 100))
+                            lit: controls.car.motorCurrent > 0.05
+                            warn: controls.car.motorCurrent > 2
+                        }
+                        StatusLine {
+                            visible: !win.acDrive
+                            label: qsTr("MG set")
+                            value: qsTr("%1 rpm").arg(win.number(controls.car.mgSpeed * 1150))
+                            lit: controls.car.mgSpeed > 0.92
+                        }
+                        StatusLine {
+                            label: qsTr("Doors")
+                            value: controls.car.door <= 0 ? qsTr("closed") : controls.car.door >= 1 ? qsTr("open")
+                                   : controls.picked("DO") ? qsTr("opening") : qsTr("closing")
+                            lit: controls.car.door > 0
+                        }
+                        StatusLine {
+                            objectName: "leveling"
+                            label: qsTr("Sill")
+                            readonly property real error: controls.car.sillError * 1000
+                            // Only means something near a landing.
+                            value: Math.abs(error) > 300 || Math.abs(controls.car.speed) > 0.05 ? "–"
+                                   : qsTr("%1 mm").arg((error >= 0 ? "+" : "") + win.number(error))
+                            lit: Math.abs(error) < 7
+                        }
+                        StatusLine {
+                            label: qsTr("Clock")
+                            value: backend.paused ? qsTr("paused")
+                                   : qsTr("%1 × speed").arg(win.number(backend.timeScale, backend.timeScale < 1 ? 2 : 0))
+                            lit: !backend.paused
+                        }
+                    }
+                }
+            }
+
+            Panel {
+                title: controls.titled(qsTr("Car station"))
+                marked: controls.marked
+                Layout.preferredWidth: 250
+                Layout.minimumWidth: 250
+                Layout.preferredHeight: win.stationHeight
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 6
+
+                    GridLayout {
+                        Layout.alignment: Qt.AlignHCenter
+                        columns: win.stationColumns
+                        rowSpacing: backend.floors > 12 ? 4 : 5
+                        columnSpacing: backend.floors > 10 ? 4 : 5
+                        Repeater {
+                            // Highest floor first, the way a car station reads.
+                            model: backend.floors
+                            delegate: CarButton {
+                                required property int index
+                                implicitWidth: win.stationButtonWidth
+                                implicitHeight: win.stationButtonHeight
+                                readonly property int floor: backend.floors - 1 - index
+                                objectName: "carButton" + floor
+                                text: win.number(floor + 1)
+                                lit: controls.car.relayPicked[controls.car.carCallRelays[floor]] === true
+                                onClicked: controls.car.carCall(floor)
+                            }
+                        }
+                    }
+                    RowLayout {
+                        Layout.alignment: Qt.AlignHCenter
+                        spacing: 5
+                        CarButton { text: "◀▶"; onClicked: controls.car.doorOpen() }
+                        CarButton { text: "▶◀"; onClicked: controls.car.doorClose() }
+                        CarButton {
+                            objectName: "stopSwitch"
+                            text: qsTr("Stop")
+                            implicitWidth: 64
+                            lit: !controls.car.stopSwitch
+                            litColor: theme.colors.red
+                            onClicked: controls.car.toggleStopSwitch()
+                        }
+                    }
+                    // The car-top inspection station: its switch, and
+                    // the UP and DOWN buttons, live only while held.
+                    RowLayout {
+                        Layout.alignment: Qt.AlignHCenter
+                        spacing: 5
+                        Toggle {
+                            objectName: "inspection"
+                            text: qsTr("Inspection")
+                            on: controls.car.inspection
+                            implicitHeight: 28
+                            onClicked: controls.car.toggleInspection()
+                        }
+                        HoldButton {
+                            objectName: "inspectUp"
+                            text: "▲"
+                            enabled: controls.car.inspection
+                            held: controls.car.inspectionRun > 0
+                            onPressChanged: controls.car.inspectionRunning(pressedNow ? 1 : 0)
+                        }
+                        HoldButton {
+                            objectName: "inspectDown"
+                            text: "▼"
+                            enabled: controls.car.inspection
+                            held: controls.car.inspectionRun < 0
+                            onPressChanged: controls.car.inspectionRunning(pressedNow ? -1 : 0)
+                        }
+                    }
+                }
+            }
+        }
+
+        Panel {
+            title: controls.titled(qsTr("Relay panel"))
+            marked: controls.marked
+            Layout.fillWidth: true
+            Layout.preferredHeight: relayFlow.implicitHeight + 44
+
+            RowLayout {
+                x: parent.width - width
+                y: -26
+                spacing: 8
+                Label {
+                    text: qsTr("Click a relay to hold it in by hand, right-click to wedge it out")
+                    font.pixelSize: 11
+                    color: theme.colors.muted
+                }
+                Toggle {
+                    visible: win.anyForced
+                    text: qsTr("Hands off")
+                    implicitHeight: 22
+                    on: true
+                    onClicked: backend.releaseRelays()
+                }
+            }
+
+            // Each group of relays is a box of its own, and the boxes
+            // sit side by side as far as the panel is wide.
+            Flow {
+                id: relayFlow
+                anchors.left: parent.left
+                anchors.right: parent.right
+                spacing: 14
+
+                Repeater {
+                    model: win.groups
+                    delegate: Column {
+                        id: group
+                        required property var modelData
+                        // The drum controller has no selector relays: no empty heading.
+                        visible: controls.car.relays.some(relay => relay.group === modelData.key)
+                        spacing: 4
+                        Label {
+                            text: group.modelData.title
+                            font.pixelSize: 11
+                            color: theme.colors.muted
+                        }
+                        Flow {
+                            width: Math.min(implicitWidthHint, relayFlow.width)
+                            readonly property real implicitWidthHint: {
+                                let n = 0
+                                for (const relay of controls.car.relays)
+                                    if (relay.group === group.modelData.key) ++n
+                                return n * 55
+                            }
+                            spacing: 5
+                            Repeater {
+                                model: controls.car.relays
+                                delegate: RelayCard {
+                                    required property var modelData
+                                    required property int index
+                                    visible: modelData.group === group.modelData.key
+                                    objectName: "relay_" + modelData.name
+                                    name: modelData.name
+                                    description: win.describe(modelData.name, modelData.floor)
+                                    coil: controls.car.relayCoil[index] === true
+                                    picked: controls.car.relayPicked[index] === true
+                                    forced: controls.car.relayForced[index] || 0
+                                    onForce: how => controls.car.forceRelay(index, how)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // The call relays, a row each for car, up and down
+                // calls, with the floors in columns.
+                Column {
+                    spacing: 4
+                    Label {
+                        text: qsTr("Call registration")
+                        font.pixelSize: 11
+                        color: theme.colors.muted
+                    }
+                    Repeater {
+                        // With two cars the hall call relays are the
+                        // dispatcher's, and sit on its panel.
+                        model: backend.carCount > 1
+                               ? [{ relays: controls.car.carCallRelays, hall: false }]
+                               : [{ relays: controls.car.carCallRelays, hall: false },
+                                  { relays: backend.hallUpRelays, hall: true },
+                                  { relays: backend.hallDownRelays, hall: true }]
+                        delegate: Flow {
+                            id: callRow
+                            required property var modelData
+                            // Wraps in a narrow panel; the rows line up when they don't.
+                            width: Math.min(relayFlow.width, modelData.relays.length * 41 - 3)
+                            spacing: 3
+                            Repeater {
+                                model: callRow.modelData.relays
+                                delegate: Item {
+                                    id: slot
+                                    required property var modelData
+                                    readonly property bool hall: callRow.modelData.hall
+                                    readonly property var info: modelData >= 0 ? (hall ? backend.groupRelays : controls.car.relays)[modelData] : null
+                                    implicitWidth: 38
+                                    implicitHeight: 40
+                                    RelayCard {
+                                        visible: slot.info !== null
+                                        compact: true
+                                        name: slot.info ? slot.info.name : ""
+                                        description: slot.info ? win.describe(slot.info.name, slot.info.floor) : ""
+                                        coil: slot.info !== null && (slot.hall ? backend.groupCoil : controls.car.relayCoil)[slot.modelData] === true
+                                        picked: slot.info !== null && (slot.hall ? backend.groupPicked : controls.car.relayPicked)[slot.modelData] === true
+                                        forced: slot.info !== null ? ((slot.hall ? backend.groupForced : controls.car.relayForced)[slot.modelData] || 0) : 0
+                                        onForce: how => slot.hall ? backend.forceRelay(true, slot.modelData, how) : controls.car.forceRelay(slot.modelData, how)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     component Panel: Rectangle {
         id: panel
         property string title
+        // The selected car's panels, when there are two.
+        property bool marked
         default property alias content: inner.data
         color: theme.colors.lighter_background || Qt.lighter(theme.background, 1.2)
         radius: theme.radius
@@ -1052,6 +1122,7 @@ ApplicationWindow {
             text: panel.title
             font.pixelSize: 13
             font.bold: true
+            color: panel.marked ? theme.accent : theme.foreground
         }
         Item {
             id: inner

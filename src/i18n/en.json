@@ -8,6 +8,7 @@
   "%1 rpm": "%1 rpm",
   "%1 s": "%1 s",
   "%1 × speed": "%1 × speed",
+  "%1, car %2": "%1, car %2",
   "%Ln riders": {
     "one": "%Ln rider",
     "other": "%Ln riders"
@@ -30,7 +31,6 @@
   "Car call to that floor": "Car call to that floor",
   "Car safeties": "Car safeties",
   "Car station": "Car station",
-  "Car station, car %1": "Car station, car %1",
   "Car stop switch": "Car stop switch",
   "Chain-driven selector: two carriages on the ends of one chain, stepped a floor at a time by a selector motor whenever an inductor on the car top passes a plate in the hoistway; Ward-Leonard drive with three accelerating contactors; inductor leveling, no releveling.": "Chain-driven selector: two carriages on the ends of one chain, stepped a floor at a time by a selector motor whenever an inductor on the car top passes a plate in the hoistway; Ward-Leonard drive with three accelerating contactors; inductor leveling, no releveling.",
   "Chain-driven, notched a floor at a time by car-top inductors passing the plates on the wall.": "Chain-driven, notched a floor at a time by car-top inductors passing the plates on the wall.",
@@ -108,7 +108,6 @@
   "Rated speed": "Rated speed",
   "Rated speed up or down, 25 ft/min": "Rated speed up or down, 25 ft/min",
   "Relay panel": "Relay panel",
-  "Relay panel, car %1": "Relay panel, car %1",
   "Releveling relay: the ropes have let the car off the sill; after a moment to settle, it levels the car back, doors open or not": "Releveling relay: the ropes have let the car off the sill; after a moment to settle, it levels the car back, doors open or not",
   "Replace": "Replace",
   "Replace the main fuses": "Replace the main fuses",

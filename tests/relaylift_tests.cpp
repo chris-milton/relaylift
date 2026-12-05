@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
@@ -43,6 +44,17 @@ int lines(const QString &path) {
 // The window's item with this objectName. What a Repeater, ListView or Loader
 // makes isn't a QObject child of the window, so findChild never finds it; walk
 // the items instead. Popups aren't items: find those with findChild.
+// Every item of that name, in the order the window builds them.
+QList<QQuickItem *> items(QQuickItem *from, const QString &name) {
+    QList<QQuickItem *> found;
+    for (auto *child : from->childItems()) {
+        if (child->objectName() == name)
+            found << child;
+        found << items(child, name);
+    }
+    return found;
+}
+
 QQuickItem *item(QQuickItem *from, const QString &name) {
     for (auto *child : from->childItems()) {
         if (child->objectName() == name)
@@ -1291,6 +1303,24 @@ private slots:
         QTRY_VERIFY(item(window->contentItem(), "car1"));
         QTest::keyClick(window, Qt::Key_Tab);
         QCOMPARE(backend.selectedCar(), 1);
+        // Both cars' selectors, car stations and relay panels are shown at
+        // once, and each car's buttons work its own car.
+        window->resize(2540, 1400);
+        QTRY_VERIFY(item(window->contentItem(), "selectorPanel1"));
+        auto visible = [](const QList<QQuickItem *> &list) {
+            return std::count_if(list.begin(), list.end(), [](QQuickItem *i) { return i->isVisible(); });
+        };
+        QTRY_COMPARE(visible(items(window->contentItem(), "relay_SAF")), 2);
+        const auto sixes = items(window->contentItem(), "carButton5");
+        QCOMPARE(sixes.size(), 2);
+        QTest::mouseClick(window, Qt::LeftButton, {}, sixes[0]->mapToScene(QPointF(sixes[0]->width() / 2, sixes[0]->height() / 2)).toPoint());
+        QTRY_VERIFY(backend.group().car(0).carCall(5));
+        QVERIFY(!backend.group().car(1).carCall(5));
+        QCOMPARE(backend.selectedCar(), 0);
+        QTest::mouseClick(window, Qt::LeftButton, {}, sixes[1]->mapToScene(QPointF(sixes[1]->width() / 2, sixes[1]->height() / 2)).toPoint());
+        QTRY_VERIFY(backend.group().car(1).carCall(5));
+        QCOMPARE(backend.selectedCar(), 1);
+        window->resize(1480, 940);
         QTest::keyClick(window, Qt::Key_P);
         QVERIFY(backend.passengersOn());
         backend.advance(60);

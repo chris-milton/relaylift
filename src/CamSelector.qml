@@ -9,16 +9,19 @@ import QtQuick.Controls.Material
 Item {
     id: root
 
+    // The car whose selector this is.
+    required property var car
+
     readonly property real topPosition: (backend.floors - 1) * backend.floorHeight
     readonly property real metres: topPosition + backend.floorHeight * 1.15
     readonly property real pixelsPerMetre: (height - 12) / metres
     function yFor(position) { return 6 + (metres - position) * pixelsPerMetre - backend.floorHeight * 0.15 * pixelsPerMetre }
 
     function picked(name) {
-        const relays = backend.relays
+        const relays = root.car.relays
         for (let i = 0; i < relays.length; ++i)
             if (relays[i].name === name)
-                return backend.relayPicked[i] === true
+                return root.car.relayPicked[i] === true
         return false
     }
 
@@ -26,10 +29,10 @@ Item {
     readonly property real wallX: 36
     // Whether the car-top switch's roller is on a cam right now.
     readonly property bool onCam: {
-        const s = backend.slowdownDistance
+        const s = root.car.slowdownDistance
         for (let f = 0; f < backend.floors; ++f) {
             const y = f * backend.floorHeight
-            if (Math.abs(backend.position - (y - s)) < 0.08 || Math.abs(backend.position - (y + s)) < 0.08)
+            if (Math.abs(root.car.position - (y - s)) < 0.08 || Math.abs(root.car.position - (y + s)) < 0.08)
                 return true
         }
         return false
@@ -58,11 +61,11 @@ Item {
             id: floorCams
             required property int index
             readonly property real level: root.yFor(index * backend.floorHeight)
-            readonly property bool bound: backend.advancerFloor === index
-            readonly property int floorRelay: backend.floorRelays[index]
+            readonly property bool bound: root.car.advancerFloor === index
+            readonly property int floorRelay: root.car.floorRelays[index]
             readonly property int upRelay: backend.hallUpRelays[index]
             readonly property int downRelay: backend.hallDownRelays[index]
-            readonly property int carRelay: backend.carCallRelays[index]
+            readonly property int carRelay: root.car.carCallRelays[index]
 
             Label {
                 x: 16
@@ -83,7 +86,7 @@ Item {
             Rectangle {
                 visible: floorCams.index > 0
                 x: root.wallX + 3
-                y: root.yFor(floorCams.index * backend.floorHeight - backend.slowdownDistance) - 4
+                y: root.yFor(floorCams.index * backend.floorHeight - root.car.slowdownDistance) - 4
                 width: 5
                 height: 8
                 radius: 2
@@ -92,7 +95,7 @@ Item {
             Rectangle {
                 visible: floorCams.index < backend.floors - 1
                 x: root.wallX + 3
-                y: root.yFor(floorCams.index * backend.floorHeight + backend.slowdownDistance) - 4
+                y: root.yFor(floorCams.index * backend.floorHeight + root.car.slowdownDistance) - 4
                 width: 5
                 height: 8
                 radius: 2
@@ -106,14 +109,14 @@ Item {
                 width: 36
                 height: 18
                 radius: Math.min(3, theme.radius)
-                color: backend.relayPicked[floorCams.floorRelay] === true ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.25) : "transparent"
-                border.color: backend.relayPicked[floorCams.floorRelay] === true ? theme.accent : theme.colors.selection
+                color: root.car.relayPicked[floorCams.floorRelay] === true ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.25) : "transparent"
+                border.color: root.car.relayPicked[floorCams.floorRelay] === true ? theme.accent : theme.colors.selection
                 Text {
                     anchors.centerIn: parent
                     text: (floorCams.index + 1) + "FL"
                     font.pixelSize: 9
                     font.bold: true
-                    color: backend.relayPicked[floorCams.floorRelay] === true ? theme.accent : theme.colors.muted
+                    color: root.car.relayPicked[floorCams.floorRelay] === true ? theme.accent : theme.colors.muted
                 }
             }
             Row {
@@ -121,7 +124,7 @@ Item {
                 y: floorCams.level - 6
                 spacing: 2
                 Contact { label: "U"; shown: floorCams.upRelay >= 0; lit: floorCams.upRelay >= 0 && backend.groupPicked[floorCams.upRelay] === true }
-                Contact { label: "C"; shown: true; lit: backend.relayPicked[floorCams.carRelay] === true }
+                Contact { label: "C"; shown: true; lit: root.car.relayPicked[floorCams.carRelay] === true }
                 Contact { label: "D"; shown: floorCams.downRelay >= 0; lit: floorCams.downRelay >= 0 && backend.groupPicked[floorCams.downRelay] === true }
             }
         }
@@ -131,7 +134,7 @@ Item {
     Item {
         objectName: "carTopSwitch"
         x: root.wallX + 6
-        y: root.yFor(backend.position) - 10
+        y: root.yFor(root.car.position) - 10
         width: root.width - root.wallX - 130
         height: 20
         Rectangle {

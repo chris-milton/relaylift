@@ -13,16 +13,19 @@ import QtQuick.Controls.Material
 Item {
     id: root
 
+    // The car whose selector this is.
+    required property var car
+
     readonly property real topPosition: (backend.floors - 1) * backend.floorHeight
     readonly property real metres: topPosition + backend.floorHeight * 1.15
     readonly property real pixelsPerMetre: (height - 12) / metres
     function yFor(position) { return 6 + (metres - position) * pixelsPerMetre - backend.floorHeight * 0.15 * pixelsPerMetre }
 
     function picked(name) {
-        const relays = backend.relays
+        const relays = root.car.relays
         for (let i = 0; i < relays.length; ++i)
             if (relays[i].name === name)
-                return backend.relayPicked[i] === true
+                return root.car.relayPicked[i] === true
         return false
     }
 
@@ -36,8 +39,8 @@ Item {
     readonly property real sprocketY: 4 + sprocketRadius
     // The carriages, in step: the up one at the car's selector floor, the
     // down one as far from the top as the up one is from the bottom.
-    readonly property real upY: yFor(backend.carriage)
-    readonly property real downY: yFor(topPosition - backend.carriage)
+    readonly property real upY: yFor(root.car.carriage)
+    readonly property real downY: yFor(topPosition - root.car.carriage)
     readonly property int heading: picked("U") ? 1 : picked("D") ? -1 : 0
     readonly property bool stopping: picked("Y") || picked("Z")
 
@@ -64,11 +67,11 @@ Item {
         delegate: Item {
             id: plates
             required property int index
-            readonly property bool next: backend.advancerFloor === index
+            readonly property bool next: root.car.advancerFloor === index
             Rectangle {
                 visible: plates.index > 0
                 x: root.wallX + 2
-                y: root.yFor(plates.index * backend.floorHeight - backend.slowdownDistance) - 3
+                y: root.yFor(plates.index * backend.floorHeight - root.car.slowdownDistance) - 3
                 width: 5
                 height: 6
                 color: plates.next && root.heading > 0 ? theme.colors.orange : theme.colors.selection
@@ -76,7 +79,7 @@ Item {
             Rectangle {
                 visible: plates.index < backend.floors - 1
                 x: root.wallX + 2
-                y: root.yFor(plates.index * backend.floorHeight + backend.slowdownDistance) - 3
+                y: root.yFor(plates.index * backend.floorHeight + root.car.slowdownDistance) - 3
                 width: 5
                 height: 6
                 color: plates.next && root.heading < 0 ? theme.colors.orange : theme.colors.selection
@@ -89,7 +92,7 @@ Item {
     Column {
         objectName: "carTopInductors"
         x: root.wallX + 9
-        y: root.yFor(backend.position) - height / 2
+        y: root.yFor(root.car.position) - height / 2
         spacing: 1
         Inductor { label: "NU"; lit: root.picked("NU") }
         Inductor { label: "E"; lit: root.picked("E") }
@@ -105,8 +108,8 @@ Item {
             required property int index
             readonly property int upRelay: backend.hallUpRelays[index]
             readonly property int downRelay: backend.hallDownRelays[index]
-            readonly property bool carCall: backend.relayPicked[backend.carCallRelays[index]] === true
-            readonly property bool here: backend.advancerFloor === index
+            readonly property bool carCall: root.car.relayPicked[root.car.carCallRelays[index]] === true
+            readonly property bool here: root.car.advancerFloor === index
 
             Rectangle {
                 x: root.upBankX - 2
@@ -161,8 +164,8 @@ Item {
 
     // The chain's two strands, from the sprocket down to each carriage, its
     // links moving as the selector motor steps it.
-    Strand { x: root.upStrand - 1; from: root.sprocketY; to: root.upY; travel: backend.carriage }
-    Strand { x: root.downStrand - 1; from: root.sprocketY; to: root.downY; travel: -backend.carriage }
+    Strand { x: root.upStrand - 1; from: root.sprocketY; to: root.upY; travel: root.car.carriage }
+    Strand { x: root.downStrand - 1; from: root.sprocketY; to: root.downY; travel: -root.car.carriage }
 
     // The sprocket and its selector motor.
     Rectangle {
@@ -174,7 +177,7 @@ Item {
         color: "transparent"
         border.color: theme.foreground
         border.width: 2
-        rotation: backend.carriage * root.pixelsPerMetre / root.sprocketRadius * 57.3
+        rotation: root.car.carriage * root.pixelsPerMetre / root.sprocketRadius * 57.3
         Repeater {
             model: 3
             delegate: Rectangle {
