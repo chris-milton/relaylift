@@ -653,6 +653,33 @@ private slots:
         QVERIFY2(bad.isEmpty(), qPrintable(bad));
     }
 
+    // The advancer (or the chain selector's carriages) never moves while the
+    // doors are open or closing; it runs out only once the doors are closed
+    // and locked and the car is ready to run.
+    void advancerWaitsForTheDoors() {
+        for (int profile : {0, 3}) {
+            Group g;
+            g.configure(profile, 2);
+            g.setPassengers(true);
+            const double H = g.profile().floorHeight;
+            QString bad;
+            runUntil(g, [&] {
+                for (int c = 0; c < 2; ++c) {
+                    const Elevator &e = g.car(c);
+                    const bool doorsShut = e.picked(Elevator::GS) && e.picked(Elevator::DL);
+                    if (doorsShut || e.direction() != 0 || std::abs(e.speed()) > 0.001)
+                        continue;
+                    const int floor = e.nearestFloor();
+                    if ((e.advancerFloor() != floor || std::abs(e.carriage() - floor * H) > 1e-3) && bad.isEmpty())
+                        bad = QString("car %1 at floor %2, advancer %3, doors %4, at %5 s")
+                                  .arg(c).arg(floor + 1).arg(e.advancerFloor() + 1).arg(e.door()).arg(g.time());
+                }
+                return false;
+            }, 400);
+            QVERIFY2(bad.isEmpty(), qPrintable(QString("profile %1: %2").arg(profile).arg(bad)));
+        }
+    }
+
     void overloadedCarAlwaysTries() {
         for (int profile : {0, 1, 2, 3}) {
             for (double over : {2.0, 2.5}) {

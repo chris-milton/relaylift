@@ -14,7 +14,7 @@
   },
   "A few random calls": "A few random calls",
   "Advance motor relay: runs the advance carriage out to its lead ahead of the synchronous carriage": "Advance motor relay: runs the advance carriage out to its lead ahead of the synchronous carriage",
-  "Advancer motor relay: drives the selector's advancer carriage to the next floor bar, starting while the doors close": "Advancer motor relay: drives the selector's advancer carriage to the next floor bar, starting while the doors close",
+  "Advancer motor relay: drives the selector's advancer carriage to the next floor bar, once the doors are closed and locked and the car is ready to run": "Advancer motor relay: drives the selector's advancer carriage to the next floor bar, once the doors are closed and locked and the car is ready to run",
   "Assignment relay: the dispatcher has given the down hall call at floor %1 to car %2": "Assignment relay: the dispatcher has given the down hall call at floor %1 to car %2",
   "Assignment relay: the dispatcher has given the up hall call at floor %1 to car %2": "Assignment relay: the dispatcher has given the up hall call at floor %1 to car %2",
   "Brake": "Brake",

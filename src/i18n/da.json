@@ -14,7 +14,7 @@
   },
   "A few random calls": "Et par tilfældige kald",
   "Advance motor relay: runs the advance carriage out to its lead ahead of the synchronous carriage": "Fremføringsmotorrelæ: kører fremføringsvognen ud til sit forspring foran den synkrone vogn",
-  "Advancer motor relay: drives the selector's advancer carriage to the next floor bar, starting while the doors close": "Fremføringsmotorrelæ: kører kopieringsværkets fremføringsvogn til næste etageskinne og starter, mens dørene lukker",
+  "Advancer motor relay: drives the selector's advancer carriage to the next floor bar, once the doors are closed and locked and the car is ready to run": "Fremføringsmotorrelæ: kører kopieringsværkets fremføringsvogn til næste etageskinne, når dørene er lukket og låst og stolen er klar til at køre",
   "Assignment relay: the dispatcher has given the down hall call at floor %1 to car %2": "Tildelingsrelæ: gruppestyringen har givet nedkaldet på etage %1 til stol %2",
   "Assignment relay: the dispatcher has given the up hall call at floor %1 to car %2": "Tildelingsrelæ: gruppestyringen har givet opkaldet på etage %1 til stol %2",
   "Brake": "Bremse",

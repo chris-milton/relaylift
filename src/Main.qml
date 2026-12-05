@@ -101,7 +101,7 @@ ApplicationWindow {
         case "S": return qsTr("Slow-winding contactor: the slow winding brakes the car to a quarter speed for the stop, and runs it on inspection")
         case "AM": return backend.selectorKind === "selsyn"
                    ? qsTr("Advance motor relay: runs the advance carriage out to its lead ahead of the synchronous carriage")
-                   : qsTr("Advancer motor relay: drives the selector's advancer carriage to the next floor bar, starting while the doors close")
+                   : qsTr("Advancer motor relay: drives the selector's advancer carriage to the next floor bar, once the doors are closed and locked and the car is ready to run")
         case "ST": return qsTr("Stopping relay: the advancer's brushes found a reason to stop at their floor; the lantern there lights")
         case "SD": return backend.selectorKind === "cams"
                    ? qsTr("Slowdown relay: the car-top switch met the slowdown cam of a floor with a call; transfers to the slow winding")

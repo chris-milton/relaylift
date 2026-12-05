@@ -970,17 +970,16 @@ void Elevator::evaluateCoils(double dt) {
     const bool wasSlowing = m_slowing;
     switch (p.selector) {
     case SelectorKind::TapeAdvancer: {
-        // Standing, the advancer rests at the car's floor; once the car has
-        // a direction and its doors are closing, the advancer motor runs it
-        // out ahead to the next floor (Dunn, US 2,271,998: advanced "during
-        // the closing of the doors and independently of car movement").
-        // Running, it waits at the next floor ahead the car could still stop
+        // Standing, the advancer rests at the car's floor. It never moves
+        // while the doors are closing: only once the car is ready to run,
+        // with a direction chosen and the doors closed and locked, does the
+        // advancer motor run it out ahead to the next floor. Running, it waits at the next floor ahead the car could still stop
         // at, its brushes reading that floor bar's calls, and steps on when
         // the car passes that floor's slowdown point with no reason to stop.
         if (!run) {
             if (stopped && dir == 0) {
-                const bool closing = (picked(DC) || m_door <= 0) && !m_openRequest;
-                m_advancer = preferred != 0 && closing && !inspecting ? nextFloor(position, preferred) : floor;
+                const bool ready = picked(GS) && picked(DL) && !m_openRequest;
+                m_advancer = preferred != 0 && ready && !inspecting ? nextFloor(position, preferred) : floor;
             } else if (inspecting) {
                 // On inspection the advancer simply follows the car.
                 m_advancer = floor;
@@ -1049,14 +1048,15 @@ void Elevator::evaluateCoils(double dt) {
         const Role notch = dir > 0 ? NU : ND;
         const Role stopRelay = dir > 0 ? Y : Z;
         if (!run) {
-            // Standing, the carriages rest at the car's floor; with a
-            // direction chosen and the doors closing, the selector motor
-            // steps them out, a floor at a time, to the first floor the car
+            // Standing, the carriages rest at the car's floor. Once the car
+            // is ready to run, with a direction chosen and the doors closed
+            // and locked (never while they are still closing), the selector
+            // motor steps them out, a floor at a time, to the first floor the car
             // could still stop at. On inspection they follow the car.
             int want = m_advancer;
             if (stopped && dir == 0) {
-                const bool closing = (picked(DC) || m_door <= 0) && !m_openRequest;
-                want = preferred != 0 && closing && !inspecting ? nextFloor(position, preferred) : floor;
+                const bool ready = picked(GS) && picked(DL) && !m_openRequest;
+                want = preferred != 0 && ready && !inspecting ? nextFloor(position, preferred) : floor;
             } else if (inspecting) {
                 want = floor;
             }
@@ -1069,7 +1069,11 @@ void Elevator::evaluateCoils(double dt) {
             coil(E, false);
         } else {
             // A floor the car can no longer stop at, as at the start of a
-            // fast run, is notched past on its plate like any other.
+            // fast run, is notched past on its plate like any other; and if
+            // the car starts before the carriages have stepped off its own
+            // floor, the motor steps them on.
+            if (arrived && dir * (m_advancer * H - position) <= margin && !picked(stopRelay))
+                m_advancer = std::clamp(m_advancer + dir, 0, p.floors - 1);
             const bool stop = picked(stopRelay) || (arrived && stopNeeded(m_advancer, dir));
             coil(stopRelay, stop);
             coil(stopRelay == Y ? Z : Y, false);
