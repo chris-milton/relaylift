@@ -7,5 +7,5 @@ Comment[da]=Simulér en gammel relæstyret elevator med mekanisk kopieringsværk
 Exec=relaylift
 Icon=relaylift
 Terminal=false
-Categories=Education;Science;Engineering;
+Categories=Education;Engineering;
 StartupWMClass=relaylift
