@@ -27,7 +27,8 @@
 // relay and the overspeed governor are there for when a load asks for more:
 // they trip, and stay tripped until someone resets them by hand.
 
-constexpr int MaxFloors = 10;
+constexpr int MaxFloors = 12;
+constexpr int MinFloors = 2;
 constexpr double Gravity = 9.81;
 constexpr double PassengerMass = 75.0;
 
@@ -298,7 +299,9 @@ public:
     void reset();
     void advance(double dt);
 
-    const Profile &profile() const { return profiles()[m_profileIndex]; }
+    // The machine as built, with the number of floors it is installed for.
+    const Profile &profile() const { return m_profile; }
+    void setFloors(int floors);
     int profileIndex() const { return m_profileIndex; }
     int carCount() const { return int(m_cars.size()); }
     Elevator &car(int n) { return *m_cars[n]; }
@@ -345,7 +348,8 @@ private:
     double cost(int car, int floor, int direction) const;
     void spawnPassengers();
 
-    int m_profileIndex = 0;
+    int m_profileIndex = -1;
+    Profile m_profile{};
     int m_carCount = 1;
     std::vector<std::unique_ptr<Elevator>> m_cars;
     RelayBank m_bank;

@@ -8,26 +8,31 @@ A simulation of vintage relay-logic passenger elevators, the kind Otis and Westi
 
 Pick one with `M` or the Machine list.
 
-- **Otis, 1950s.** 8 floors, 100–500 ft/min (350 as built), Ward-Leonard drive.
+- **Otis, 1950s.** Built for 8 floors, 100–500 ft/min (350 as built), Ward-Leonard drive.
   - **Selector.** A steel tape from the car turns the selector's sheave and lead screw, which carry the car crosshead past a floor bar for every landing. The advancer carriage, on its own motor (AM), waits at the next floor the car could still stop at, and as in Dunn's US 2,271,998 it runs ahead while the doors are still closing, before the car moves. When the crosshead reaches that bar's slowdown contact, the advancer either steps on, or, with a call there and the stopping relay (ST) in, the slowdown relay (SD) picks up and the hall lantern there lights.
   - **Drive.** The MG set starts on demand (MG, GR) and runs on for 45 seconds after the last trip. Three dashpot-timed accelerating contactors (1A, 2A, 3A) short out generator field resistance in turn, and the selector's contacts drop them again in reverse order through the slowdown, so the car comes down in steps.
   - **Leveling.** Car-top inductor relays (LU, LD) level the car into the floor.
-- **Westinghouse, 1960s.** 10 floors, 200–700 ft/min (500 as built), regulated generator drive.
+- **Westinghouse, 1960s.** Built for 10 floors, 200–700 ft/min (500 as built), regulated generator drive.
   - **Selector.** Modelled on Savage's US 3,160,232: a self-synchronous motor drives the synchronous carriage in step with the car. The advance carriage leads it by a slowdown distance on a lost-motion coupling.
   - **Stopping.** A pawl relay (UPL, DPL) projects a pawl that catches the floor-stop unit of the floor where the car is to stop. The gap closing between the two carriages brings the speed pattern down smoothly, with no steps.
-- **Two-speed AC.** 6 floors, 50–200 ft/min (150 as built), a two-speed induction motor with no MG set.
+- **Two-speed AC.** Built for 6 floors, 50–200 ft/min (150 as built), a two-speed induction motor with no MG set.
   - **Selector.** There is no selector machine. Cams in the hoistway work a car-top switch, and a row of floor relays (1FL…) remembers which floor the car is bound for.
   - **Stopping.** The slowdown cam transfers the motor from its fast winding (F) to its slow one (S), and the stop cam sets the brake.
   - **No releveling.** Where the car stops depends on its load and direction, within a few centimetres.
 
-The rated speed slider (`.` and `,`) changes the machine's contract speed; slowdown distances, the speed pattern and the governor's tripping speed follow it, and a new speed takes effect once the car is standing. Haughton and Montgomery built relay cars too. I couldn't find enough detail about their selectors to model them faithfully, so they aren't here.
+The `−` and `+` beside the Hoistway title (`PgDn` and `PgUp`) build the shaft for 2 to 12 floors; each machine starts with the floors it was built for. The rated speed slider (`.` and `,`) changes the machine's contract speed; slowdown distances, the speed pattern and the governor's tripping speed follow it, and a new speed takes effect once the car is standing. Haughton and Montgomery built relay cars too. I couldn't find enough detail about their selectors to model them faithfully, so they aren't here.
 
 ## What all of them do
 
 - **Selective-collective operation.** The car keeps its direction preference (UP, DP) while there are calls ahead. It stops for car calls and for hall calls in its direction, and answers a call the other way only at the far end of its travel. The lantern lights as the car slows, and its direction holds the preference until the doors close, so a car that stopped for an up call leaves going up. A call placed after its floor's slowdown point is passed by, as it was on the real machines, and answered on the way back. A car left between floors finds the nearest landing on its own.
 - **Load.** Freight and passengers load the car. The car runs slower loaded up than empty, and stops differently with a heavy load than a light one.
   - Over 80 % full, the load-weighing relay (LW) bypasses hall calls.
-  - Over capacity, it still runs, as the old cars did, and you find out what that costs. The motor draws more current; a long overloaded run heats the thermal overload relay (OL) until it trips; a heavy one blows the main fuses and the controller goes dead; and a car too heavy for its brake runs away down the shaft until the governor trips, then sets the car safeties on the rails.
+  - Over capacity (the freight goes to 2½ times it), nothing refuses the call: a relay controller has no way to know better. It lifts the brake and tries, and you find out what that costs:
+    - The motor draws more current and lifts more slowly. A long overloaded run heats the thermal overload relay (OL) until it trips.
+    - A heavy load needs more than twice rated current. The main fuses are time-delay fuses and hold for some seconds, so the car labours a little way up before they blow and the controller goes dead.
+    - A load the motor can't lift drags it backwards against its supply. It draws a stall current far above rated and blows the fuses within a second or two.
+    - Sent down, a car too heavy for the motor to hold back or the brake to stop runs away. The governor trips, then sets the car safeties on the rails.
+    - Standing, the brake's bedded-in shoes hold even the heaviest load, so a stopped car stays where it is.
 - **Ropes.** The hoist ropes stretch with the load and with the length of rope below the sheave. Worn ropes stretch more, bounce longer, and with a heavy unbalance creep against the brake.
   - On the two MG cars, a car left off the sill by stretch is releveled (RL) after a moment to settle, with its doors open.
   - On the AC car, it is left where it is.
@@ -64,7 +69,7 @@ Distances, speeds and timings are representative, not taken from one installatio
 
 | Key | Action |
 | :--- | :--- |
-| `1`–`9`, `0` | Car call to that floor (`0` is the tenth) |
+| `1`–`9`, `0` | Car call to that floor (`0` is the tenth; floors 11 and 12 are on the car station) |
 | `Ctrl+1`–`0` | Up hall call at that floor |
 | `Alt+1`–`0` | Down hall call at that floor |
 | `T` | A few random calls |
@@ -81,6 +86,7 @@ Distances, speeds and timings are representative, not taken from one installatio
 | `R` | Reset the governor |
 | `X` | Reset the car safety switch |
 | `H` | Take your hands off every relay |
+| `PgUp` / `PgDn` | One floor more or less |
 | `M` | Next machine |
 | `G` | One car or two |
 | `Tab` | Select the other car |

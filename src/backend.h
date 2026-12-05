@@ -23,6 +23,9 @@ class Backend : public QObject {
     Q_PROPERTY(int carCount READ carCount NOTIFY configChanged)
     Q_PROPERTY(int selectedCar READ selectedCar NOTIFY configChanged)
     Q_PROPERTY(int floors READ floors NOTIFY configChanged)
+    Q_PROPERTY(int minFloors READ minFloors CONSTANT)
+    Q_PROPERTY(int maxFloors READ maxFloors CONSTANT)
+    Q_PROPERTY(int builtFloors READ builtFloors NOTIFY configChanged)
     Q_PROPERTY(double floorHeight READ floorHeight NOTIFY configChanged)
     Q_PROPERTY(double slowdownDistance READ slowdownDistance NOTIFY frame)
     Q_PROPERTY(double levelingZone READ levelingZone NOTIFY configChanged)
@@ -112,6 +115,10 @@ public:
     int carCount() const { return m_group.carCount(); }
     int selectedCar() const { return m_selected; }
     int floors() const { return m_group.profile().floors; }
+    int minFloors() const { return MinFloors; }
+    int maxFloors() const { return MaxFloors; }
+    // How many floors this machine was installed for, as it came.
+    int builtFloors() const { return profiles()[m_group.profileIndex()].floors; }
     double floorHeight() const { return m_group.profile().floorHeight; }
     double slowdownDistance() const { return car().slowdownDistance(); }
     double levelingZone() const { return m_group.profile().levelingZone; }
@@ -195,6 +202,7 @@ public:
     // A few hall and car calls at random, like a building at a busy hour.
     Q_INVOKABLE void traffic();
     Q_INVOKABLE void setProfile(int index);
+    Q_INVOKABLE void setFloors(int floors);
     Q_INVOKABLE void setCarCount(int cars);
     Q_INVOKABLE void selectCar(int car);
     Q_INVOKABLE void setExtraLoad(double kg);

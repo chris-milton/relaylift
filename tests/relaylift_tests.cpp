@@ -533,6 +533,61 @@ private slots:
 
     // An overloaded car is not refused: it runs, slower lifting and faster
     // lowering, and gets there.
+    // However overloaded, the car never refuses a call: the controller has
+    // no way to know better. It lifts its brake and tries, and something in
+    // the machine room gives: the fuses, the overload relay or the governor.
+    // The building can be taller or shorter than the machine was built for:
+    // the cars still answer every floor and stop level at the terminals, and
+    // another machine comes with its own floors.
+    void floorCountIsAdjustable() {
+        for (int profile : {0, 1, 2}) {
+            for (int floors : {MinFloors, 3, MaxFloors}) {
+                Group g;
+                g.configure(profile, 1);
+                g.setFloors(floors);
+                QCOMPARE(g.profile().floors, floors);
+                Elevator &e = g.car(0);
+                e.registerCarCall(floors - 1);
+                QVERIFY(runUntil(g, [&] { return e.door() >= 1; }, 90));
+                QCOMPARE(e.nearestFloor(), floors - 1);
+                QVERIFY(std::abs(e.position() - (floors - 1) * g.profile().floorHeight) < (profile == 2 ? 0.036 : 0.010));
+                g.registerHallCall(0, 1);
+                QVERIFY(runUntil(g, [&] { return !g.hallUp(0) && e.nearestFloor() == 0 && e.door() >= 1; }, 120));
+            }
+        }
+        Group g;
+        g.configure(0, 2);
+        g.setFloors(MaxFloors);
+        g.setPassengers(true);
+        runUntil(g, [] { return false; }, 300);
+        for (int c = 0; c < 2; ++c)
+            QVERIFY(!g.car(c).fusesBlown() && !g.car(c).governorTripped());
+        g.configure(1, 2);
+        QCOMPARE(g.profile().floors, profiles()[1].floors);
+        g.setFloors(MaxFloors + 5);
+        QCOMPARE(g.profile().floors, MaxFloors);
+    }
+
+    void overloadedCarAlwaysTries() {
+        for (int profile : {0, 1, 2}) {
+            for (double over : {2.0, 2.5}) {
+                Group g;
+                g.configure(profile, 1);
+                Elevator &e = g.car(0);
+                e.setExtraLoad(g.profile().capacity * over);
+                runUntil(g, [] { return false; }, 2);
+                QVERIFY2(std::abs(e.speed()) < 1e-6, "the brake holds a standing car");
+                e.registerCarCall(g.profile().floors - 1);
+                bool tried = false;
+                QVERIFY2(runUntil(g, [&] {
+                    tried = tried || (e.picked(Elevator::U) && e.picked(Elevator::BK));
+                    return e.fusesBlown() || e.overloadTripped() || e.governorTripped();
+                }, 60), qPrintable(QString("%1 at %2").arg(profile).arg(over)));
+                QVERIFY(tried);
+            }
+        }
+    }
+
     void overloadedCarStillRuns() {
         Group g;
         Elevator &e = g.car(0);
@@ -586,8 +641,10 @@ private slots:
         QVERIFY(runUntil(g, [&] { return e.picked(Elevator::SAF); }, 1));
     }
 
-    // A car loaded past what the brake can hold slides down; the governor
-    // opens its switch, then grips its rope and sets the car's safeties. The
+    // Standing, the brake holds even a heavily overloaded car; sent down, the
+    // motor cannot hold it back nor the brake stop it, and it runs away. The
+    // governor opens its switch, then grips its rope and sets the car's
+    // safeties. The
     // governor and the safety switch are reset by hand, and the safeties are
     // freed by running the car up on inspection.
     void runawayTripsTheGovernor() {
@@ -597,7 +654,10 @@ private slots:
         QVERIFY(runUntil(g, [&] { return e.door() >= 1; }, 60));
         runUntil(g, [&] { return e.door() <= 0; }, 20);
         e.setExtraLoad(g.profile().capacity * 2.2);
-        QVERIFY(runUntil(g, [&] { return e.safetiesSet(); }, 20));
+        runUntil(g, [] { return false; }, 3);
+        QVERIFY(std::abs(e.speed()) < 1e-6);
+        e.registerCarCall(0);
+        QVERIFY(runUntil(g, [&] { return e.safetiesSet(); }, 40));
         QVERIFY(e.governorTripped());
         QVERIFY(e.safetySwitchOpen());
         QVERIFY(runUntil(g, [&] { return e.speed() == 0; }, 5));
@@ -607,6 +667,8 @@ private slots:
         QVERIFY(!e.picked(Elevator::SAF));
 
         e.setExtraLoad(0);
+        if (e.fusesBlown())
+            QVERIFY(e.replaceFuses());
         QVERIFY(e.resetGovernor());
         QVERIFY(e.resetSafetySwitch());
         e.setInspection(true);
@@ -1091,6 +1153,16 @@ private slots:
         QTest::keyClick(window, Qt::Key_P);
         QTest::keyClick(window, Qt::Key_G);
         QCOMPARE(backend.carCount(), 1);
+
+        // The floor count, from the keyboard and the stepper.
+        const int floors = backend.floors();
+        QTest::keyClick(window, Qt::Key_PageUp);
+        QCOMPARE(backend.floors(), floors + 1);
+        QTRY_VERIFY(item(window->contentItem(), QString("carButton%1").arg(floors)));
+        auto *fewer = item(window->contentItem(), "fewerFloors");
+        QVERIFY(fewer);
+        QTest::mouseClick(window, Qt::LeftButton, {}, fewer->mapToScene(QPointF(fewer->width() / 2, fewer->height() / 2)).toPoint());
+        QCOMPARE(backend.floors(), floors);
 
         // A click on a relay holds it in by hand; a right click wedges it
         // out; H lets go of everything.

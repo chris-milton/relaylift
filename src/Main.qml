@@ -51,9 +51,9 @@ ApplicationWindow {
     }
     function machineDescription(id) {
         switch (id) {
-        case "otis": return qsTr("Tape-driven selector with a motor-driven advancer; Ward-Leonard drive with three accelerating contactors, notched back down by the selector; inductor leveling and releveling. 8 floors.")
-        case "westinghouse": return qsTr("Selsyn-driven selector whose advance carriage is caught by a stop pawl, the closing gap shaping a smooth slowdown; regulated generator drive. 10 floors.")
-        case "ac": return qsTr("No MG set: a two-speed AC motor, slowed and stopped by hoistway cams, with floor relays notched on by the cams. No releveling. 6 floors.")
+        case "otis": return qsTr("Tape-driven selector with a motor-driven advancer; Ward-Leonard drive with three accelerating contactors, notched back down by the selector; inductor leveling and releveling.")
+        case "westinghouse": return qsTr("Selsyn-driven selector whose advance carriage is caught by a stop pawl, the closing gap shaping a smooth slowdown; regulated generator drive.")
+        case "ac": return qsTr("No MG set: a two-speed AC motor, slowed and stopped by hoistway cams, with floor relays notched on by the cams. No releveling.")
         }
         return ""
     }
@@ -127,6 +127,8 @@ ApplicationWindow {
     Shortcut { sequence: "T"; onActivated: backend.traffic() }
     Shortcut { sequence: "P"; onActivated: backend.togglePassengers() }
     Shortcut { sequence: "A"; onActivated: backend.setSoundOn(!backend.soundOn) }
+    Shortcut { sequence: "PgUp"; onActivated: backend.setFloors(backend.floors + 1) }
+    Shortcut { sequence: "PgDown"; onActivated: backend.setFloors(backend.floors - 1) }
     Shortcut { sequence: "M"; onActivated: backend.setProfile((backend.profileIndex + 1) % backend.profiles.length) }
     Shortcut { sequence: "G"; onActivated: backend.setCarCount(backend.carCount === 1 ? 2 : 1) }
     Shortcut { sequence: "Tab"; enabled: backend.carCount > 1; onActivated: backend.selectCar(1 - backend.selectedCar) }
@@ -203,6 +205,18 @@ ApplicationWindow {
                 title: qsTr("Hoistway")
                 Layout.preferredWidth: backend.carCount > 1 ? 250 : 200
                 Layout.fillHeight: true
+
+                // How many floors the building has, beside the hoistway.
+                Stepper {
+                    objectName: "floors"
+                    x: parent.width - width
+                    y: -29
+                    value: backend.floors
+                    from: backend.minFloors
+                    to: backend.maxFloors
+                    hint: qsTr("Floors in the building; this machine was built for %1").arg(win.number(backend.builtFloors))
+                    onChanged: wanted => backend.setFloors(wanted)
+                }
 
                 ColumnLayout {
                     anchors.fill: parent
@@ -299,21 +313,25 @@ ApplicationWindow {
                         ColumnLayout {
                             anchors.fill: parent
                             spacing: 4
-                            ComboBox {
-                                id: machine
-                                objectName: "machine"
+                            RowLayout {
                                 Layout.fillWidth: true
-                                Layout.maximumWidth: 300
-                                implicitHeight: 40
-                                Material.roundedScale: theme.radius
-                                focusPolicy: Qt.NoFocus
-                                model: backend.profiles.map(p => win.machineName(p.id))
-                                currentIndex: backend.profileIndex
-                                onActivated: index => backend.setProfile(index)
-                                hoverEnabled: true
-                                ToolTip.visible: hovered && !popup.visible
-                                ToolTip.delay: 400
-                                ToolTip.text: win.machineDescription(backend.profileId)
+                                spacing: 8
+                                ComboBox {
+                                    id: machine
+                                    objectName: "machine"
+                                    Layout.fillWidth: true
+                                    Layout.maximumWidth: 300
+                                    implicitHeight: 40
+                                    Material.roundedScale: theme.radius
+                                    focusPolicy: Qt.NoFocus
+                                    model: backend.profiles.map(p => win.machineName(p.id))
+                                    currentIndex: backend.profileIndex
+                                    onActivated: index => backend.setProfile(index)
+                                    hoverEnabled: true
+                                    ToolTip.visible: hovered && !popup.visible
+                                    ToolTip.delay: 400
+                                    ToolTip.text: win.machineDescription(backend.profileId)
+                                }
                             }
                             RowLayout {
                                 spacing: 6
@@ -562,7 +580,7 @@ ApplicationWindow {
 
                             GridLayout {
                                 Layout.alignment: Qt.AlignHCenter
-                                columns: 5
+                                columns: backend.floors > 10 ? 6 : 5
                                 rowSpacing: 5
                                 columnSpacing: 5
                                 Repeater {
@@ -570,6 +588,7 @@ ApplicationWindow {
                                     model: backend.floors
                                     delegate: CarButton {
                                         required property int index
+                                        implicitWidth: backend.floors > 10 ? 33 : 40
                                         readonly property int floor: backend.floors - 1 - index
                                         objectName: "carButton" + floor
                                         text: win.number(floor + 1)
@@ -953,6 +972,7 @@ ApplicationWindow {
                     { keys: "R", action: qsTr("Reset the governor") },
                     { keys: "X", action: qsTr("Reset the car safety switch") },
                     { keys: "H", action: qsTr("Take your hands off every relay") },
+                    { keys: "PgUp  PgDn", action: qsTr("One floor more or less") },
                     { keys: "M", action: qsTr("Next machine") },
                     { keys: "G", action: qsTr("One car or two") },
                     { keys: "Tab", action: qsTr("Select the other car") },
@@ -1107,6 +1127,49 @@ ApplicationWindow {
                 cursorShape: Qt.PointingHandCursor
                 onClicked: faultLine.triggered()
             }
+        }
+    }
+
+    // A number with a button either side to step it, for the floor count.
+    component Stepper: RowLayout {
+        id: stepper
+        property string label
+        property string hint
+        property int value
+        property int from
+        property int to
+        signal changed(int wanted)
+        spacing: 2
+        Label {
+            visible: stepper.label !== ""
+            text: stepper.label
+            font.pixelSize: 12
+            color: theme.colors.muted
+            rightPadding: 4
+        }
+        CarButton {
+            objectName: "fewerFloors"
+            text: "−"
+            implicitWidth: 24
+            opacity: stepper.value > stepper.from ? 1 : 0.4
+            onClicked: stepper.changed(stepper.value - 1)
+        }
+        Label {
+            Layout.preferredWidth: 22
+            horizontalAlignment: Text.AlignHCenter
+            text: win.number(stepper.value)
+            font.pixelSize: 14
+            font.bold: true
+            HoverHandler { id: stepperHover }
+            ToolTip.visible: stepperHover.hovered
+            ToolTip.text: stepper.hint
+        }
+        CarButton {
+            objectName: "moreFloors"
+            text: "+"
+            implicitWidth: 24
+            opacity: stepper.value < stepper.to ? 1 : 0.4
+            onClicked: stepper.changed(stepper.value + 1)
         }
     }
 

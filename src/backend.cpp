@@ -198,6 +198,17 @@ void Backend::setProfile(int index) {
     emit controlsChanged();
 }
 
+// A taller or shorter building: the machine is reinstalled, so the cars
+// start again from the bottom landing.
+void Backend::setFloors(int floors) {
+    floors = std::clamp(floors, MinFloors, MaxFloors);
+    if (floors == this->floors())
+        return;
+    m_group.setFloors(floors);
+    rebuild();
+    emit controlsChanged();
+}
+
 void Backend::setCarCount(int cars) {
     m_group.configure(m_group.profileIndex(), std::clamp(cars, 1, 2));
     m_selected = std::min(m_selected, m_group.carCount() - 1);
@@ -214,7 +225,7 @@ void Backend::selectCar(int index) {
 }
 
 void Backend::setExtraLoad(double kg) {
-    m_extraLoad[m_selected] = std::clamp(kg, 0.0, capacity() * 1.3);
+    m_extraLoad[m_selected] = std::clamp(kg, 0.0, capacity() * 2.5);
     car().setExtraLoad(m_extraLoad[m_selected]);
     wake();
     emit controlsChanged();

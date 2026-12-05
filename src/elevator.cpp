@@ -11,6 +11,7 @@ constexpr double RopeCompliance = 2.6e-8;   // m of stretch per newton per metre
 constexpr double MachineInertia = 800.0;    // kg, the sheave, motor armature and drum, at the ropes
 constexpr double FinalLimit = 0.15;         // m past a terminal landing
 constexpr double Buffer = 0.30;             // m past a terminal landing, where the car lands on the buffer
+constexpr double BrakeHold = 2.0;          // standing, the bedded-in shoes hold this many times what they stop
 // The governor trips at 125 % of rated speed, but never below 175 ft/min, as
 // the elevator codes have it for slow cars; its switch opens a little before.
 constexpr double GovernorJaws = 1.25;
@@ -33,11 +34,11 @@ double sign(double v) { return v > 0 ? 1 : v < 0 ? -1 : 0; }
 const std::vector<Profile> &profiles() {
     static const std::vector<Profile> list = {
         {"otis", DriveKind::WardLeonard, SelectorKind::TapeAdvancer, 8, 3.66, 1.78, 2.40, 0.30, 0.0115, 1360,
-         1600, 0.45, 0.03, 2.0, true, 0.51, 2.54, 2.6},
+         1600, 0.45, 0.03, 2.0, true, 0.51, 2.54, 3.6},
         {"westinghouse", DriveKind::Pattern, SelectorKind::SelsynPawl, 10, 3.66, 2.54, 3.60, 0.30, 0.0170, 1590,
-         1900, 0.45, 0.01, 2.0, true, 1.02, 3.56, 2.6},
+         1900, 0.45, 0.01, 2.0, true, 1.02, 3.56, 3.6},
         {"ac", DriveKind::AcTwoSpeed, SelectorKind::HoistwayCams, 6, 3.05, 0.76, 0.90, 0.0, 0.040, 1135, 1300,
-         0.40, 0.06, 1.9, false, 0.25, 1.02, 2.2},
+         0.40, 0.06, 1.9, false, 0.25, 1.02, 2.8},
     };
     return list;
 }
@@ -553,22 +554,32 @@ void Elevator::physics(double dt) {
             const double force = std::clamp(mass * wanted + gravity, -p.torque * rated, p.torque * rated);
             acceleration = (force - gravity) / mass;
             current = std::abs(force) / rated;
+            // A motor the load overpowers is dragged against its supply: the
+            // DC armature has lost the counter-voltage its speed would make,
+            // the induction motor has slipped past its breakdown torque, and
+            // either draws a current far beyond what its torque shows.
+            if (std::abs(force) >= p.torque * rated - 1e-6)
+                current += 3.0 * std::min(1.0, std::abs(motorTarget - m_speed) / (0.25 * v));
         } else {
             acceleration = -gravity / mass;
         }
         m_speed += acceleration * dt;
     } else {
         // The brake: its shoes hold the drum against the load, up to their
-        // grip, rated in full-load torques (and holding a quarter more than
-        // they stop); with the safety string open they are slammed on harder.
+        // grip, rated in full-load torques (and holding more than they stop:
+        // standing, the shoes have bedded in and static friction
+        // is well above sliding); with the safety string open they are
+        // slammed on harder.
         const double grip = p.brake * rated * (picked(SAF) ? 1.0 : 1.3);
         if (std::abs(m_speed) > 1e-9) {
             const double next = m_speed + (-sign(m_speed) * grip - gravity) / mass * dt;
-            if (next * m_speed <= 0 && std::abs(gravity) <= grip * 1.25)
+            // Once the drum has all but stopped, the shoes grab it.
+            const bool grabbed = next * m_speed <= 0 || std::abs(next) < 0.02;
+            if (grabbed && std::abs(gravity) <= grip * BrakeHold)
                 m_speed = 0;
             else
                 m_speed = next;
-        } else if (std::abs(gravity) > grip * 1.25) {
+        } else if (std::abs(gravity) > grip * BrakeHold) {
             m_speed = -(std::abs(gravity) - grip) / mass * dt * sign(gravity);
         }
         if (std::abs(m_speed) > 1e-6)
@@ -663,10 +674,11 @@ void Elevator::physics(double dt) {
 void Elevator::protection(double dt) {
     const double current = m_current;
     // The main line fuses carry the hoist motor's current (or the MG set's,
-    // which follows it): over twice rated, their links heat and melt in
-    // seconds.
+    // which follows it). They are time-delay fuses, sized to ride through a
+    // starting surge: over twice rated their links heat, and melt in some
+    // seconds, the sooner the heavier the current.
     if (current > 2.0)
-        m_fuseHeat += (current * current - 4.0) / 6.0 * dt;
+        m_fuseHeat += (current * current - 4.0) / 16.0 * dt;
     else
         m_fuseHeat = std::max(0.0, m_fuseHeat - dt / 5.0);
     if (m_fuseHeat >= 1 && !m_fusesBlown) {
@@ -1037,7 +1049,9 @@ void Elevator::evaluateCoils(double dt) {
     const bool releveling = picked(RL);
     if (has(RL)) {
         const bool settled = !run && !inspecting && std::abs(floorError) < p.levelingZone && picked(SAF)
-                             && !m_landing && (stopped || releveling);
+                             && !m_landing && (stopped || releveling || m_brakeSlip > 0)
+                             // Doors shut with a direction chosen, the run itself takes the car.
+                             && !(m_door <= 0 && (picked(UP) || picked(DP)));
         coil(RL, settled && std::abs(floorError) > (releveling ? DeadZone : RelevelThreshold));
     }
 
@@ -1129,10 +1143,18 @@ Group::Group() : m_random(1955) { configure(0, 1); }
 
 void Group::configure(int profile, int cars) {
     const int index = std::clamp(profile, 0, int(profiles().size()) - 1);
-    if (index != m_profileIndex || m_speed <= 0)
-        m_speed = profiles()[index].contractSpeed;
+    // A different machine comes as it was built: its own speed and floors.
+    if (index != m_profileIndex || m_speed <= 0) {
+        m_profile = profiles()[index];
+        m_speed = m_profile.contractSpeed;
+    }
     m_profileIndex = index;
     m_carCount = std::clamp(cars, 1, 2);
+    reset();
+}
+
+void Group::setFloors(int floors) {
+    m_profile.floors = std::clamp(floors, MinFloors, MaxFloors);
     reset();
 }
 
