@@ -15,8 +15,9 @@
 // (a Ward-Leonard motor-generator set with stepped field control, one with a
 // regulated pattern, or a two-speed AC motor), and the floor selector (Otis's
 // tape-driven selector with its advancer, Westinghouse's self-synchronous
-// selector with a lost-motion advance carriage and stop pawls, or plain
-// hoistway cams and floor relays).
+// selector with a lost-motion advance carriage and stop pawls, Westinghouse's
+// earlier chain-driven carriages notched a floor at a time by inductors on
+// the car, or plain hoistway cams and floor relays).
 //
 // Every coil is a boolean rung computed from relay contacts and the switches
 // in the hoistway, and a relay follows its coil only after its pickup or
@@ -33,7 +34,7 @@ constexpr double Gravity = 9.81;
 constexpr double PassengerMass = 75.0;
 
 enum class DriveKind { WardLeonard, Pattern, AcTwoSpeed };
-enum class SelectorKind { TapeAdvancer, SelsynPawl, HoistwayCams };
+enum class SelectorKind { TapeAdvancer, SelsynPawl, HoistwayCams, ChainNotching };
 
 struct Profile {
     std::string id;
@@ -119,7 +120,7 @@ public:
     enum Role {
         SAF, OL, GOV, INS, GS, DL, MG, GR,
         UP, DP, U, D, BK, A1, A2, A3, FW, SW,
-        AM, ST, SD, UPL, DPL, LU, LD, RL,
+        AM, ST, SD, UPL, DPL, NU, ND, SM, Y, Z, E, LU, LD, RL,
         DO, DT, DC,
         RoleCount
     };

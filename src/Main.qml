@@ -52,6 +52,7 @@ ApplicationWindow {
         case "otis": return qsTr("Otis, 1950s")
         case "westinghouse": return qsTr("Westinghouse, 1960s")
         case "ac": return qsTr("Two-speed AC")
+        case "westinghouse30": return qsTr("Westinghouse, 1930s")
         }
         return id
     }
@@ -60,6 +61,7 @@ ApplicationWindow {
         case "otis": return qsTr("Tape-driven selector with a motor-driven advancer; Ward-Leonard drive with three accelerating contactors, notched back down by the selector; inductor leveling and releveling.")
         case "westinghouse": return qsTr("Selsyn-driven selector whose advance carriage is caught by a stop pawl, the closing gap shaping a smooth slowdown; regulated generator drive.")
         case "ac": return qsTr("No MG set: a two-speed AC motor, slowed and stopped by hoistway cams, with floor relays notched on by the cams. No releveling.")
+        case "westinghouse30": return qsTr("Chain-driven selector: two carriages on the ends of one chain, stepped a floor at a time by a selector motor whenever an inductor on the car top passes a plate in the hoistway; Ward-Leonard drive with three accelerating contactors; inductor leveling, no releveling.")
         }
         return ""
     }
@@ -104,6 +106,12 @@ ApplicationWindow {
         case "SD": return backend.selectorKind === "cams"
                    ? qsTr("Slowdown relay: the car-top switch met the slowdown cam of a floor with a call; transfers to the slow winding")
                    : qsTr("Slowdown relay: the crosshead's cam reached the floor bar's slowdown contact; starts notching the accelerating contactors out")
+        case "SM": return qsTr("Selector motor relay: turns the chain sprocket to step both carriages on one floor, and stops with them squarely on it")
+        case "NU": return qsTr("Up notching inductor relay: the car-top inductor passed the up plate a slowdown distance short of the selector's floor, with no call there; steps the selector on")
+        case "ND": return qsTr("Down notching inductor relay: the car-top inductor passed the down plate a slowdown distance short of the selector's floor, with no call there; steps the selector on")
+        case "Y": return qsTr("Up stopping relay: the up carriage's fingers found a call on its floor; holds the selector there and readies the slowdown inductor")
+        case "Z": return qsTr("Down stopping relay: the down carriage's fingers found a call on its floor; holds the selector there and readies the slowdown inductor")
+        case "E": return qsTr("Slowdown inductor relay: with a stop set up, the car top passed the floor's plate; drops the accelerating contactors to bring the car to landing speed")
         case "UPL": return qsTr("Up pawl relay: projects the stop pawl to catch the next floor-stop unit going up")
         case "DPL": return qsTr("Down pawl relay: projects the stop pawl to catch the next floor-stop unit going down")
         case "LU": return qsTr("Up leveling inductor relay: the car is below the landing, inside the leveling zone")
@@ -270,6 +278,7 @@ ApplicationWindow {
 
             Panel {
                 title: backend.selectorKind === "cams" ? qsTr("Hoistway cams") : qsTr("Floor selector")
+                objectName: "selectorPanel"
                 Layout.preferredWidth: 240
                 Layout.fillHeight: true
 
@@ -289,13 +298,16 @@ ApplicationWindow {
                               ? qsTr("Tape-driven, to scale. The advancer runs ahead to the next floor the car can still stop at.")
                               : backend.selectorKind === "selsyn"
                                 ? qsTr("Driven by a selsyn. The advance carriage leads by a slowdown distance; a pawl catches it at the stopping floor.")
-                                : qsTr("Cams on the hoistway wall work a car-top switch; floor relays remember the floor ahead.")
+                                : backend.selectorKind === "chain"
+                                  ? qsTr("Chain-driven, notched a floor at a time by car-top inductors passing the plates on the wall.")
+                                  : qsTr("Cams on the hoistway wall work a car-top switch; floor relays remember the floor ahead.")
                     }
                     Loader {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         sourceComponent: backend.selectorKind === "tape" ? tapeSelector
-                                         : backend.selectorKind === "selsyn" ? selsynSelector : camSelector
+                                         : backend.selectorKind === "selsyn" ? selsynSelector
+                                         : backend.selectorKind === "chain" ? chainSelector : camSelector
                     }
                 }
             }
@@ -944,6 +956,7 @@ ApplicationWindow {
     Component { id: tapeSelector; TapeSelector {} }
     Component { id: selsynSelector; SelsynSelector {} }
     Component { id: camSelector; CamSelector {} }
+    Component { id: chainSelector; ChainSelector {} }
 
     Popup {
         id: help

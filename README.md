@@ -15,6 +15,10 @@ Pick one with `M` or the Machine list.
 - **Westinghouse, 1960s.** Built for 10 floors, 200–700 ft/min (500 as built), regulated generator drive.
   - **Selector.** Modelled on Savage's US 3,160,232: a self-synchronous motor drives the synchronous carriage in step with the car. The advance carriage leads it by a slowdown distance on a lost-motion coupling.
   - **Stopping.** A pawl relay (UPL, DPL) projects a pawl that catches the floor-stop unit of the floor where the car is to stop. The gap closing between the two carriages brings the speed pattern down smoothly, with no steps.
+- **Westinghouse, 1930s.** Built for 8 floors, 100–400 ft/min (300 as built), Ward-Leonard drive.
+  - **Selector.** After Eames's US 2,057,480: two carriages hang on the ends of one chain over a sprocket, the up carriage rising as the down carriage falls, their fingers bearing on a bank of segments for every floor (the down bank reads top to bottom). The patent drives the chain continuously from a telemotor; this one is the later notched kind: a plate in the hoistway a slowdown distance short of each floor trips an inductor switch on the car top (NU going up, ND going down), and the selector motor (SM) steps both carriages on one floor.
+  - **Stopping.** A carriage that finds a call on its floor picks up the stopping relay (Y up, Z down), which opens the notching circuit; at that floor's plate the slowdown inductor (E) drops the car to landing speed, and the leveling inductors bring it in.
+  - **No releveling.**
 - **Two-speed AC.** Built for 6 floors, 50–200 ft/min (150 as built), a two-speed induction motor with no MG set.
   - **Selector.** There is no selector machine. Cams in the hoistway work a car-top switch, and a row of floor relays (1FL…) remembers which floor the car is bound for.
   - **Stopping.** The slowdown cam transfers the motor from its fast winding (F) to its slow one (S), and the stop cam sets the brake.
@@ -61,6 +65,7 @@ Hover any relay to see what it does. The Sequence panel logs every relay as it p
 - **Otis.** The tape-driven selector and advancer: Otis wiring diagrams C-985B and C-1015B, and patents US 2,271,998 and US 2,247,955.
 - **Westinghouse.** The selsyn selector, advance carriage and pawl: US 3,160,232. The pattern drive and leveling: US 2,414,562 and US 3,902,572.
 - **Two-speed AC.** The car's cams, floor relays and stopping accuracy: Nidec MCE's notes on two-speed AC control, and an excerpt from Wiley's *Essentials of Elevatoring*.
+- **Westinghouse, 1930s.** The two chain-hung carriages, their segments, the stopping relays Y and Z and the slowdown inductor E: Eames, US 2,057,480 (filed 1933). The notching of the chain a floor at a time by car-top inductors and hoistway plates is how the user of this app saw one working; the patent itself drives the chain from a telemotor.
 - **The stepped slowdown.** Dunn, US 2,271,998: selector switches close the accelerating contactors in turn and open them in reverse on the slowdown; the advancer moves during door closing.
 - **Group dispatching.** Watson, US 2,284,113 (throw-over relays); Glaser, US 3,412,826 (the free and parked cars); Gina Barney's history of lift traffic control (Westinghouse's 1933 nearest-car rule).
 - **Governors and safeties.** California Code of Regulations Title 8, §3036, and the governor rules it follows: the switch opens before the jaws, stays open until reset by hand, and slow cars have a minimum tripping speed. Car-top inspection stations: constant-pressure buttons and an inspection speed of at most 150 ft/min.

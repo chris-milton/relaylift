@@ -5,6 +5,7 @@
         <file alias="TapeSelector.qml">TapeSelector.qml</file>
         <file alias="SelsynSelector.qml">SelsynSelector.qml</file>
         <file alias="CamSelector.qml">CamSelector.qml</file>
+        <file alias="ChainSelector.qml">ChainSelector.qml</file>
         <file alias="RelayCard.qml">RelayCard.qml</file>
         <file alias="DialMeter.qml">DialMeter.qml</file>
         <file alias="relaylift.svg">../share/relaylift.svg</file>

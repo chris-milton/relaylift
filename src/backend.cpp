@@ -73,6 +73,7 @@ QString Backend::selectorKind() const {
     case SelectorKind::TapeAdvancer: return "tape";
     case SelectorKind::SelsynPawl: return "selsyn";
     case SelectorKind::HoistwayCams: return "cams";
+    case SelectorKind::ChainNotching: return "chain";
     }
     return "";
 }

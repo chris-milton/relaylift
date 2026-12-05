@@ -11,6 +11,7 @@ constexpr double RopeCompliance = 2.6e-8;   // m of stretch per newton per metre
 constexpr double MachineInertia = 800.0;    // kg, the sheave, motor armature and drum, at the ropes
 constexpr double FinalLimit = 0.15;         // m past a terminal landing
 constexpr double Buffer = 0.30;             // m past a terminal landing, where the car lands on the buffer
+constexpr double ChainStep = 2.2;          // floors a second the chain selector's motor steps
 constexpr double BrakeHold = 2.0;          // standing, the bedded-in shoes hold this many times what they stop
 // The governor trips at 125 % of rated speed, but never below 175 ft/min, as
 // the elevator codes have it for slow cars; its switch opens a little before.
@@ -39,6 +40,8 @@ const std::vector<Profile> &profiles() {
          1900, 0.45, 0.01, 2.0, true, 1.02, 3.56, 3.6},
         {"ac", DriveKind::AcTwoSpeed, SelectorKind::HoistwayCams, 6, 3.05, 0.76, 0.90, 0.0, 0.040, 1135, 1300,
          0.40, 0.06, 1.9, false, 0.25, 1.02, 2.8},
+        {"westinghouse30", DriveKind::WardLeonard, SelectorKind::ChainNotching, 8, 3.66, 1.524, 2.10, 0.30, 0.0115,
+         1135, 1450, 0.45, 0.03, 2.0, false, 0.51, 2.03, 3.6},
     };
     return list;
 }
@@ -144,6 +147,14 @@ Elevator::Elevator(const Profile &profile, Group &group, int index)
         break;
     case SelectorKind::HoistwayCams:
         add(SD, "SD", Selector, 0.04, 0.05);
+        break;
+    case SelectorKind::ChainNotching:
+        add(SM, "SM", Selector, 0.04, 0.04);
+        add(NU, "NU", Selector, 0.03, 0.03);
+        add(ND, "ND", Selector, 0.03, 0.03);
+        add(Y, "Y", Selector, 0.04, 0.05);
+        add(Z, "Z", Selector, 0.04, 0.05);
+        add(E, "E", Selector, 0.03, 0.05);
         break;
     }
     if (p.levelingZone > 0) {
@@ -665,6 +676,15 @@ void Elevator::physics(double dt) {
     case SelectorKind::HoistwayCams:
         m_carriage = m_advancer * H;
         break;
+    case SelectorKind::ChainNotching:
+        // The selector motor turns the chain sprocket until its cam opens
+        // the motor's circuit with the carriages squarely on the next floor.
+        if (picked(SM)) {
+            const double move = dt * ChainStep * H;
+            const double gap = m_advancer * H - m_carriage;
+            m_carriage = std::abs(gap) <= move ? m_advancer * H : m_carriage + std::copysign(move, gap);
+        }
+        break;
     }
 }
 
@@ -1010,6 +1030,57 @@ void Elevator::evaluateCoils(double dt) {
             coil(AM, !m_engaged && std::abs(m_carriage - lead) > 0.01);
         }
         slowing = m_engaged;
+        break;
+    }
+    case SelectorKind::ChainNotching: {
+        // Westinghouse's chain-driven selector, after Eames, US 2,057,480:
+        // two carriages hang on the ends of a chain over a sprocket, the one
+        // for up travel rising as the one for down travel falls, their
+        // fingers sliding on a bank of segments for every floor. Here the
+        // chain is not driven continuously from the machine but notched: a
+        // plate in the hoistway a slowdown distance short of each floor
+        // trips an inductor switch on the car top (NU going up, ND going
+        // down), and its relay starts the selector motor (SM), which steps
+        // the carriages on one floor. A carriage that finds a call on its
+        // floor picks up the stopping relay (Y up, Z down), which opens the
+        // notching circuit; at that floor's plate the slowdown inductor (E)
+        // takes the car down to landing speed.
+        const bool arrived = std::abs(m_carriage - m_advancer * H) < 1e-3;
+        const Role notch = dir > 0 ? NU : ND;
+        const Role stopRelay = dir > 0 ? Y : Z;
+        if (!run) {
+            // Standing, the carriages rest at the car's floor; with a
+            // direction chosen and the doors closing, the selector motor
+            // steps them out, a floor at a time, to the first floor the car
+            // could still stop at. On inspection they follow the car.
+            int want = m_advancer;
+            if (stopped && dir == 0) {
+                const bool closing = (picked(DC) || m_door <= 0) && !m_openRequest;
+                want = preferred != 0 && closing && !inspecting ? nextFloor(position, preferred) : floor;
+            } else if (inspecting) {
+                want = floor;
+            }
+            if (arrived && want != m_advancer)
+                m_advancer += want > m_advancer ? 1 : -1;
+            coil(NU, false);
+            coil(ND, false);
+            coil(Y, false);
+            coil(Z, false);
+            coil(E, false);
+        } else {
+            // A floor the car can no longer stop at, as at the start of a
+            // fast run, is notched past on its plate like any other.
+            const bool stop = picked(stopRelay) || (arrived && stopNeeded(m_advancer, dir));
+            coil(stopRelay, stop);
+            coil(stopRelay == Y ? Z : Y, false);
+            coil(notch, arrived && !stop && passedSlowdown(m_advancer, dir));
+            coil(notch == NU ? ND : NU, false);
+            if (picked(notch) && arrived && !picked(stopRelay))
+                m_advancer = std::clamp(m_advancer + dir, 0, p.floors - 1);
+            coil(E, picked(stopRelay) && (picked(E) || passedSlowdown(m_advancer, dir)));
+        }
+        coil(SM, std::abs(m_carriage - m_advancer * H) > 1e-6);
+        slowing = picked(E);
         break;
     }
     case SelectorKind::HoistwayCams: {
