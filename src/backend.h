@@ -4,74 +4,142 @@
 #include <QObject>
 #include <QTimer>
 #include <QVariantList>
+#include <array>
+#include <memory>
 
 #include "elevator.h"
 
-// Runs the Elevator against the wall clock (scaled for slow motion) while
-// anything is happening, and shows its state to QML. The clock stops once the
-// machine is at rest, so an idle window does no work.
+class Sound;
+
+// Runs the Group against the wall clock (scaled for slow motion) while
+// anything is happening, and shows it to QML: the hoistway with every car,
+// and the selected car's controller, selector, drive and load. The clock
+// stops once the machine is at rest, so an idle window does no work.
 class Backend : public QObject {
     Q_OBJECT
-    Q_PROPERTY(int floors READ floors CONSTANT)
-    Q_PROPERTY(double floorHeight READ floorHeight CONSTANT)
-    Q_PROPERTY(double slowdownDistance READ slowdownDistance CONSTANT)
-    Q_PROPERTY(double levelingZone READ levelingZone CONSTANT)
-    Q_PROPERTY(double contractSpeed READ contractSpeed CONSTANT)
+    Q_PROPERTY(QVariantList profiles READ profilesList CONSTANT)
+    Q_PROPERTY(int profileIndex READ profileIndex NOTIFY configChanged)
+    Q_PROPERTY(QString profileId READ profileId NOTIFY configChanged)
+    Q_PROPERTY(int carCount READ carCount NOTIFY configChanged)
+    Q_PROPERTY(int selectedCar READ selectedCar NOTIFY configChanged)
+    Q_PROPERTY(int floors READ floors NOTIFY configChanged)
+    Q_PROPERTY(double floorHeight READ floorHeight NOTIFY configChanged)
+    Q_PROPERTY(double slowdownDistance READ slowdownDistance NOTIFY configChanged)
+    Q_PROPERTY(double levelingZone READ levelingZone NOTIFY configChanged)
+    Q_PROPERTY(double contractSpeed READ contractSpeed NOTIFY configChanged)
+    Q_PROPERTY(double capacity READ capacity NOTIFY configChanged)
+    Q_PROPERTY(QString driveKind READ driveKind NOTIFY configChanged)
+    Q_PROPERTY(QString selectorKind READ selectorKind NOTIFY configChanged)
 
+    // What each relay is never changes until the machine does; whether its
+    // coil is energised and its armature picked up does, and those are kept
+    // apart so QML's delegates are made once and only rebind.
+    Q_PROPERTY(QVariantList relays READ relays NOTIFY configChanged)
+    Q_PROPERTY(QVariantList carCallRelays READ carCallRelays NOTIFY configChanged)
+    Q_PROPERTY(QVariantList floorRelays READ floorRelays NOTIFY configChanged)
+    Q_PROPERTY(QVariantList groupRelays READ groupRelays NOTIFY configChanged)
+    Q_PROPERTY(QVariantList hallUpRelays READ hallUpRelays NOTIFY configChanged)
+    Q_PROPERTY(QVariantList hallDownRelays READ hallDownRelays NOTIFY configChanged)
+    Q_PROPERTY(QVariantList relayPicked READ relayPicked NOTIFY relaysChanged)
+    Q_PROPERTY(QVariantList relayCoil READ relayCoil NOTIFY relaysChanged)
+    Q_PROPERTY(QVariantList groupPicked READ groupPicked NOTIFY relaysChanged)
+    Q_PROPERTY(QVariantList groupCoil READ groupCoil NOTIFY relaysChanged)
+    Q_PROPERTY(QVariantList log READ log NOTIFY logChanged)
+
+    // The selected car, every frame.
     Q_PROPERTY(double time READ time NOTIFY frame)
     Q_PROPERTY(double position READ position NOTIFY frame)
     Q_PROPERTY(double speed READ speed NOTIFY frame)
     Q_PROPERTY(double generatorVoltage READ generatorVoltage NOTIFY frame)
     Q_PROPERTY(double mgSpeed READ mgSpeed NOTIFY frame)
     Q_PROPERTY(double door READ door NOTIFY frame)
-    Q_PROPERTY(double advancerCarriage READ advancerCarriage NOTIFY frame)
+    Q_PROPERTY(double carriage READ carriage NOTIFY frame)
     Q_PROPERTY(int advancerFloor READ advancerFloor NOTIFY frame)
     Q_PROPERTY(int indicatorFloor READ indicatorFloor NOTIFY frame)
+    Q_PROPERTY(bool pawlEngaged READ pawlEngaged NOTIFY frame)
     Q_PROPERTY(int lantern READ lantern NOTIFY frame)
+    Q_PROPERTY(double load READ load NOTIFY frame)
+    Q_PROPERTY(int passengers READ passengers NOTIFY frame)
+    Q_PROPERTY(double stretch READ stretch NOTIFY frame)
+    Q_PROPERTY(double sillError READ sillError NOTIFY frame)
+    // Every car, every frame, for the hoistway.
+    Q_PROPERTY(QVariantList carPositions READ carPositions NOTIFY frame)
+    Q_PROPERTY(QVariantList carDoors READ carDoors NOTIFY frame)
+    Q_PROPERTY(QVariantList carLanterns READ carLanterns NOTIFY frame)
+    Q_PROPERTY(QVariantList carIndicators READ carIndicators NOTIFY frame)
+    Q_PROPERTY(QVariantList carDirections READ carDirections NOTIFY frame)
+    Q_PROPERTY(QVariantList carPassengers READ carPassengers NOTIFY frame)
+    Q_PROPERTY(QVariantList waiting READ waiting NOTIFY frame)
 
-    // What each relay is never changes; whether its coil is energised and its
-    // armature picked up does, and those are kept apart so QML's delegates
-    // are made once and only rebind.
-    Q_PROPERTY(QVariantList relays READ relays CONSTANT)
-    Q_PROPERTY(QVariantList carCallRelays READ carCallRelays CONSTANT)
-    Q_PROPERTY(QVariantList hallUpRelays READ hallUpRelays CONSTANT)
-    Q_PROPERTY(QVariantList hallDownRelays READ hallDownRelays CONSTANT)
-    Q_PROPERTY(QVariantList relayPicked READ relayPicked NOTIFY relaysChanged)
-    Q_PROPERTY(QVariantList relayCoil READ relayCoil NOTIFY relaysChanged)
-    Q_PROPERTY(QVariantList log READ log NOTIFY logChanged)
     Q_PROPERTY(bool stopSwitch READ stopSwitch NOTIFY controlsChanged)
+    Q_PROPERTY(double extraLoad READ extraLoad NOTIFY controlsChanged)
+    Q_PROPERTY(double ropeWear READ ropeWear NOTIFY controlsChanged)
+    Q_PROPERTY(bool passengersOn READ passengersOn NOTIFY controlsChanged)
+    Q_PROPERTY(bool soundOn READ soundOn NOTIFY controlsChanged)
+    Q_PROPERTY(bool soundWorks READ soundWorks NOTIFY controlsChanged)
     Q_PROPERTY(bool paused READ paused NOTIFY controlsChanged)
     Q_PROPERTY(double timeScale READ timeScale NOTIFY controlsChanged)
     Q_PROPERTY(bool clockRunning READ clockRunning NOTIFY controlsChanged)
 
 public:
     explicit Backend(QObject *parent = nullptr);
+    ~Backend() override;
 
-    int floors() const { return Elevator::Floors; }
-    double floorHeight() const { return Elevator::FloorHeight; }
-    double slowdownDistance() const { return Elevator::SlowdownDistance; }
-    double levelingZone() const { return Elevator::LevelingZone; }
-    double contractSpeed() const { return Elevator::ContractSpeed; }
-
-    double time() const { return m_elevator.time(); }
-    double position() const { return m_elevator.position(); }
-    double speed() const { return m_elevator.speed(); }
-    double generatorVoltage() const { return m_elevator.generatorVoltage(); }
-    double mgSpeed() const { return m_elevator.mgSpeed(); }
-    double door() const { return m_elevator.door(); }
-    double advancerCarriage() const { return m_elevator.advancerCarriage(); }
-    int advancerFloor() const { return m_elevator.advancerFloor(); }
-    int indicatorFloor() const;
-    int lantern() const { return m_elevator.lantern(); }
+    QVariantList profilesList() const;
+    int profileIndex() const { return m_group.profileIndex(); }
+    QString profileId() const { return QString::fromStdString(m_group.profile().id); }
+    int carCount() const { return m_group.carCount(); }
+    int selectedCar() const { return m_selected; }
+    int floors() const { return m_group.profile().floors; }
+    double floorHeight() const { return m_group.profile().floorHeight; }
+    double slowdownDistance() const { return m_group.profile().slowdownDistance; }
+    double levelingZone() const { return m_group.profile().levelingZone; }
+    double contractSpeed() const { return m_group.profile().contractSpeed; }
+    double capacity() const { return m_group.profile().capacity; }
+    QString driveKind() const;
+    QString selectorKind() const;
 
     QVariantList relays() const { return m_relays; }
     QVariantList carCallRelays() const { return m_carCallRelays; }
+    QVariantList floorRelays() const { return m_floorRelays; }
+    QVariantList groupRelays() const { return m_groupRelays; }
     QVariantList hallUpRelays() const { return m_hallUpRelays; }
     QVariantList hallDownRelays() const { return m_hallDownRelays; }
     QVariantList relayPicked() const { return m_picked; }
     QVariantList relayCoil() const { return m_coil; }
+    QVariantList groupPicked() const { return m_groupPicked; }
+    QVariantList groupCoil() const { return m_groupCoil; }
     QVariantList log() const { return m_log; }
-    bool stopSwitch() const { return m_elevator.stopSwitch(); }
+
+    double time() const { return m_group.time(); }
+    double position() const { return car().position(); }
+    double speed() const { return car().carSpeed(); }
+    double generatorVoltage() const { return car().generatorVoltage(); }
+    double mgSpeed() const { return car().mgSpeed(); }
+    double door() const { return car().door(); }
+    double carriage() const { return car().carriage(); }
+    int advancerFloor() const { return car().advancerFloor(); }
+    int indicatorFloor() const { return car().advancerFloor(); }
+    bool pawlEngaged() const { return car().pawlEngaged(); }
+    int lantern() const { return car().lantern(); }
+    double load() const { return car().load(); }
+    int passengers() const { return car().passengers(); }
+    double stretch() const { return car().stretch(); }
+    double sillError() const;
+    QVariantList carPositions() const;
+    QVariantList carDoors() const;
+    QVariantList carLanterns() const;
+    QVariantList carIndicators() const;
+    QVariantList carDirections() const;
+    QVariantList carPassengers() const;
+    QVariantList waiting() const;
+
+    bool stopSwitch() const { return car().stopSwitch(); }
+    double extraLoad() const { return m_extraLoad[m_selected]; }
+    double ropeWear() const { return m_ropeWear[m_selected]; }
+    bool passengersOn() const { return m_group.passengers(); }
+    bool soundOn() const { return m_soundOn; }
+    bool soundWorks() const;
     bool paused() const { return m_paused; }
     double timeScale() const { return m_timeScale; }
     bool clockRunning() const { return m_timer.isActive(); }
@@ -87,32 +155,47 @@ public:
     Q_INVOKABLE void reset();
     // A few hall and car calls at random, like a building at a busy hour.
     Q_INVOKABLE void traffic();
+    Q_INVOKABLE void setProfile(int index);
+    Q_INVOKABLE void setCarCount(int cars);
+    Q_INVOKABLE void selectCar(int car);
+    Q_INVOKABLE void setExtraLoad(double kg);
+    Q_INVOKABLE void setRopeWear(double wear);
+    Q_INVOKABLE void togglePassengers();
+    Q_INVOKABLE void setSoundOn(bool on);
 
     // Runs the machine for this many simulated seconds at once, for tests.
     void advance(double seconds);
-    const Elevator &elevator() const { return m_elevator; }
+    const Group &group() const { return m_group; }
+    Group &group() { return m_group; }
 
 signals:
     void frame();
+    void configChanged();
     void relaysChanged();
     void logChanged();
     void controlsChanged();
 
 private:
+    const Elevator &car() const { return m_group.car(m_selected); }
+    Elevator &car() { return m_group.car(m_selected); }
     void tick();
     void wake();
+    void rebuild();
     void publish();
+    void sound(const std::vector<RelayEvent> &events);
 
-    Elevator m_elevator;
+    Group m_group;
+    int m_selected = 0;
+    std::array<double, 2> m_extraLoad{};
+    std::array<double, 2> m_ropeWear{};
     QTimer m_timer;
     QElapsedTimer m_clock;
-    QVariantList m_relays;
-    QVariantList m_carCallRelays;
-    QVariantList m_hallUpRelays;
-    QVariantList m_hallDownRelays;
-    QVariantList m_picked;
-    QVariantList m_coil;
+    QVariantList m_relays, m_carCallRelays, m_floorRelays;
+    QVariantList m_groupRelays, m_hallUpRelays, m_hallDownRelays;
+    QVariantList m_picked, m_coil, m_groupPicked, m_groupCoil;
     QVariantList m_log;
     bool m_paused = false;
     double m_timeScale = 1.0;
+    bool m_soundOn = false;
+    std::unique_ptr<Sound> m_sound;
 };

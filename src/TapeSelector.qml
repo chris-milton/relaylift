@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 
-// The floor selector in the machine room: a scale model of the hoistway. A
+// Otis's floor selector in the machine room: a scale model of the hoistway. A
 // steel tape from the car turns the sheave and the lead screw, which carry the
 // car crosshead past a floor bar for every landing. The advancer carriage,
 // on its own motor, runs ahead to the next floor the car could still stop at;
@@ -146,9 +146,9 @@ Item {
                 x: root.barRight - width - 4
                 y: bar.level - 15
                 spacing: 3
-                Contact { label: "U"; shown: bar.upRelay >= 0; lit: bar.upRelay >= 0 && backend.relayPicked[bar.upRelay] === true }
+                Contact { label: "U"; shown: bar.upRelay >= 0; lit: bar.upRelay >= 0 && backend.groupPicked[bar.upRelay] === true }
                 Contact { label: "C"; shown: true; lit: backend.relayPicked[bar.carRelay] === true }
-                Contact { label: "D"; shown: bar.downRelay >= 0; lit: bar.downRelay >= 0 && backend.relayPicked[bar.downRelay] === true }
+                Contact { label: "D"; shown: bar.downRelay >= 0; lit: bar.downRelay >= 0 && backend.groupPicked[bar.downRelay] === true }
             }
         }
     }
@@ -175,7 +175,7 @@ Item {
     // The advancer carriage, running ahead on its own motor.
     Rectangle {
         objectName: "advancer"
-        readonly property real carriageY: root.yFor(backend.advancerCarriage * backend.floorHeight)
+        readonly property real carriageY: root.yFor(backend.carriage)
         x: root.barRight - width
         y: carriageY - 5
         width: 54
