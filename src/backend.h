@@ -152,7 +152,7 @@ public:
     double door() const { return car().door(); }
     double carriage() const { return car().carriage(); }
     int advancerFloor() const { return car().advancerFloor(); }
-    int indicatorFloor() const { return car().advancerFloor(); }
+    int indicatorFloor() const { return car().indicatorFloor(); }
     bool pawlEngaged() const { return car().pawlEngaged(); }
     int lantern() const { return car().lantern(); }
     double load() const { return car().load(); }

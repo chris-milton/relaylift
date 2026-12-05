@@ -20,13 +20,12 @@ Pick one with `M` or the Machine list.
   - **Stopping.** The slowdown cam transfers the motor from its fast winding (F) to its slow one (S), and the stop cam sets the brake.
   - **No releveling.** Where the car stops depends on its load and direction, within a few centimetres.
 
-The `−` and `+` beside the Hoistway title (`PgDn` and `PgUp`) build the shaft for 2 to 12 floors; each machine starts with the floors it was built for. The rated speed slider (`.` and `,`) changes the machine's contract speed; slowdown distances, the speed pattern and the governor's tripping speed follow it, and a new speed takes effect once the car is standing. Haughton and Montgomery built relay cars too. I couldn't find enough detail about their selectors to model them faithfully, so they aren't here.
+The `−` and `+` beside the Hoistway title (`PgDn` and `PgUp`) build the shaft for 2 to 20 floors; each machine starts with the floors it was built for. The rated speed slider (`.` and `,`) changes the machine's contract speed; slowdown distances, the speed pattern and the governor's tripping speed follow it, and a new speed takes effect once the car is standing. Haughton and Montgomery built relay cars too. I couldn't find enough detail about their selectors to model them faithfully, so they aren't here.
 
 ## What all of them do
 
 - **Selective-collective operation.** The car keeps its direction preference (UP, DP) while there are calls ahead. It stops for car calls and for hall calls in its direction, and answers a call the other way only at the far end of its travel. The lantern lights as the car slows, and its direction holds the preference until the doors close, so a car that stopped for an up call leaves going up. A call placed after its floor's slowdown point is passed by, as it was on the real machines, and answered on the way back. A car left between floors finds the nearest landing on its own.
 - **Load.** Freight and passengers load the car. The car runs slower loaded up than empty, and stops differently with a heavy load than a light one.
-  - Over 80 % full, the load-weighing relay (LW) bypasses hall calls.
   - Over capacity (the freight goes to 2½ times it), nothing refuses the call: a relay controller has no way to know better. It lifts the brake and tries, and you find out what that costs:
     - The motor draws more current and lifts more slowly. A long overloaded run heats the thermal overload relay (OL) until it trips.
     - A heavy load needs more than twice rated current. The main fuses are time-delay fuses and hold for some seconds, so the car labours a little way up before they blow and the controller goes dead.
@@ -52,6 +51,9 @@ The `−` and `+` beside the Hoistway title (`PgDn` and `PgUp`) build the shaft 
 - **Inspection.** The car-top inspection switch (`I`) cuts out automatic operation, car calls and the doors. The car then moves only while UP or DOWN is held (the arrow keys, or the buttons on the car station), at inspection speed, half the rated speed and never more than 150 ft/min.
 - **Your hands on the relays.** Click a relay to hold its armature in by hand, right-click to wedge it out, as a mechanic does with a screwdriver; click again to let go, or `H` to let go of all of them. The rest of the controller then does whatever those contacts tell it, sensible or not.
 
+- **The position indicator** is wired through the selector, as the real ones were: it lights the floor the selector's carriage is passing, so in a run it reads the floor ahead the car can still stop at. It steps through the floors one at a time and never skips one, however fast the car runs.
+- **No load weighing.** These cars have no load-weighing switch: a full car still stops for every hall call in its direction, and an overloaded one is still sent on its way.
+
 Hover any relay to see what it does. The Sequence panel logs every relay as it picks up and drops out.
 
 ## Sources
@@ -69,7 +71,7 @@ Distances, speeds and timings are representative, not taken from one installatio
 
 | Key | Action |
 | :--- | :--- |
-| `1`–`9`, `0` | Car call to that floor (`0` is the tenth; floors 11 and 12 are on the car station) |
+| `1`–`9`, `0` | Car call to that floor (`0` is the tenth; higher floors are on the car station) |
 | `Ctrl+1`–`0` | Up hall call at that floor |
 | `Alt+1`–`0` | Down hall call at that floor |
 | `T` | A few random calls |

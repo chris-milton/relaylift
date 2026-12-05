@@ -27,7 +27,7 @@
 // relay and the overspeed governor are there for when a load asks for more:
 // they trip, and stay tripped until someone resets them by hand.
 
-constexpr int MaxFloors = 12;
+constexpr int MaxFloors = 20;
 constexpr int MinFloors = 2;
 constexpr double Gravity = 9.81;
 constexpr double PassengerMass = 75.0;
@@ -117,7 +117,7 @@ class Group;
 class Elevator {
 public:
     enum Role {
-        SAF, OL, GOV, INS, GS, DL, LW, MG, GR,
+        SAF, OL, GOV, INS, GS, DL, MG, GR,
         UP, DP, U, D, BK, A1, A2, A3, FW, SW,
         AM, ST, SD, UPL, DPL, LU, LD, RL,
         DO, DT, DC,
@@ -182,6 +182,10 @@ public:
     double door() const { return m_door; }
     double carriage() const { return m_carriage; } // metres, the advance carriage
     int advancerFloor() const { return m_advancer; }
+    // The floor the car position indicator lights. It is wired through the
+    // selector's moving carriage, so it steps from floor to floor as the
+    // carriage passes each one and never skips.
+    int indicatorFloor() const;
     bool pawlEngaged() const { return m_engaged; }
     int lantern() const { return m_lantern; }
     bool stopSwitch() const { return m_stopSwitch; }

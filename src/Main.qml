@@ -30,6 +30,12 @@ ApplicationWindow {
     readonly property bool anyForced: backend.relayForced.some(f => f !== 0) || backend.groupForced.some(f => f !== 0)
     // Feet per minute, the way these machines were rated.
     readonly property real fpm: 196.85
+    // The car station's buttons: up to ten floors in rows of five, then in
+    // three rows as the building grows, narrower and lower to fit.
+    readonly property int stationColumns: backend.floors <= 10 ? 5 : backend.floors <= 12 ? 6 : Math.ceil(backend.floors / 3)
+    readonly property int stationButtonWidth: backend.floors <= 10 ? 40 : Math.min(40, Math.floor((226 - 4 * (stationColumns - 1)) / stationColumns))
+    readonly property int stationButtonHeight: backend.floors > 12 ? 22 : 28
+    readonly property int stationHeight: backend.floors > 12 ? 188 : 176
 
     function number(value, decimals) { return Number(value).toLocaleString(Qt.locale(), 'f', decimals || 0) }
     function carLetter(car) { return car === 0 ? "A" : "B" }
@@ -79,7 +85,6 @@ ApplicationWindow {
         case "INS": return qsTr("Inspection relay: the car-top switch is on inspection; automatic operation is cut out and the car moves only while a button is held")
         case "GS": return qsTr("Gate switch relay: the car door is fully closed")
         case "DL": return qsTr("Door lock relay: the hoistway door interlocks are proved locked")
-        case "LW": return qsTr("Load-weighing bypass relay: the car is over 80 % full and runs past hall calls")
         case "MG": return qsTr("Motor-generator starter: starts the MG set on demand and keeps it running on an idle timer")
         case "GR": return qsTr("Generator ready relay: the MG set is up to speed")
         case "UP": return qsTr("Up preference: there are calls above, or the lantern shows up, so the car will travel up")
@@ -496,7 +501,7 @@ ApplicationWindow {
                     Panel {
                         title: backend.driveKind === "ac" ? qsTr("Two-speed AC drive") : qsTr("Motor-generator drive")
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 176
+                        Layout.preferredHeight: win.stationHeight
 
                         RowLayout {
                             anchors.fill: parent
@@ -572,7 +577,7 @@ ApplicationWindow {
                     Panel {
                         title: backend.carCount > 1 ? qsTr("Car station, car %1").arg(win.carLetter(backend.selectedCar)) : qsTr("Car station")
                         Layout.preferredWidth: 250
-                        Layout.preferredHeight: 176
+                        Layout.preferredHeight: win.stationHeight
 
                         ColumnLayout {
                             anchors.fill: parent
@@ -580,15 +585,16 @@ ApplicationWindow {
 
                             GridLayout {
                                 Layout.alignment: Qt.AlignHCenter
-                                columns: backend.floors > 10 ? 6 : 5
-                                rowSpacing: 5
-                                columnSpacing: 5
+                                columns: win.stationColumns
+                                rowSpacing: backend.floors > 12 ? 4 : 5
+                                columnSpacing: backend.floors > 10 ? 4 : 5
                                 Repeater {
                                     // Highest floor first, the way a car station reads.
                                     model: backend.floors
                                     delegate: CarButton {
                                         required property int index
-                                        implicitWidth: backend.floors > 10 ? 33 : 40
+                                        implicitWidth: win.stationButtonWidth
+                                        implicitHeight: win.stationButtonHeight
                                         readonly property int floor: backend.floors - 1 - index
                                         objectName: "carButton" + floor
                                         text: win.number(floor + 1)
@@ -739,9 +745,11 @@ ApplicationWindow {
                                                : [{ relays: backend.carCallRelays, hall: false },
                                                   { relays: backend.hallUpRelays, hall: true },
                                                   { relays: backend.hallDownRelays, hall: true }]
-                                        delegate: Row {
+                                        delegate: Flow {
                                             id: callRow
                                             required property var modelData
+                                            // Wraps in a narrow panel; the rows line up when they don't.
+                                            width: Math.min(relayFlow.width, modelData.relays.length * 41 - 3)
                                             spacing: 3
                                             Repeater {
                                                 model: callRow.modelData.relays
@@ -774,7 +782,7 @@ ApplicationWindow {
                             title: qsTr("Sequence")
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            Layout.minimumHeight: 120
+                            Layout.minimumHeight: 70
 
                             ListView {
                                 id: log
@@ -840,6 +848,9 @@ ApplicationWindow {
                         Layout.fillHeight: true
 
                         Column {
+                            id: dispatcherColumn
+                            // Each floor's row as tall as fits the panel, up to full size.
+                            readonly property int slot: Math.max(14, Math.min(30, Math.floor((parent.height - 66) / backend.floors) - 3))
                             spacing: 3
                             Flow {
                                 width: 228
@@ -864,14 +875,14 @@ ApplicationWindow {
                             Row {
                                 spacing: 3
                                 Repeater {
-                                    model: ["", qsTr("Hall"), "", "A ▲", "A ▼", "B ▲", "B ▼"]
+                                    model: ["", qsTr("Hall"), "", "A▲", "A▼", "B▲", "B▼"]
                                     delegate: Label {
                                         required property string modelData
                                         required property int index
-                                        width: index === 0 ? 20 : 30
+                                        width: index === 0 ? 20 : dispatcherColumn.slot
                                         horizontalAlignment: Text.AlignHCenter
                                         text: modelData
-                                        font.pixelSize: 10
+                                        font.pixelSize: dispatcherColumn.slot < 24 ? 9 : 10
                                         font.bold: true
                                         color: (index === 3 || index === 4) && backend.selectedCar === 0
                                                || (index === 5 || index === 6) && backend.selectedCar === 1 ? theme.accent : theme.colors.muted
@@ -890,7 +901,7 @@ ApplicationWindow {
                                     spacing: 3
                                     Label {
                                         width: 20
-                                        height: 30
+                                        height: dispatcherColumn.slot
                                         verticalAlignment: Text.AlignVCenter
                                         text: win.number(floorRow.floor + 1)
                                         font.pixelSize: 11
@@ -903,9 +914,12 @@ ApplicationWindow {
                                             required property var modelData
                                             required property int index
                                             readonly property bool present: modelData !== undefined && modelData >= 0
-                                            width: 30
-                                            height: 30
+                                            width: dispatcherColumn.slot
+                                            height: dispatcherColumn.slot
                                             RelayCard {
+                                                // Drawn small enough for every floor to fit.
+                                                scale: dispatcherColumn.slot / 30
+                                                transformOrigin: Item.TopLeft
                                                 objectName: dispatchSlot.present ? "dispatch_" + backend.groupRelays[dispatchSlot.modelData].name : ""
                                                 visible: dispatchSlot.present
                                                 tiny: true

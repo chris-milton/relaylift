@@ -377,7 +377,7 @@ private slots:
                             const double sill = f * H;
                             if (d != 0 && std::abs(e.speed()) > 0.3 && (last[c] - sill) * (now - sill) < 0) {
                                 const bool car = (owed[c][f] & 1) && e.carCall(f);
-                                const bool hall = (owed[c][f] & 2) && g.hallCall(f, d) && !e.picked(Elevator::LW);
+                                const bool hall = (owed[c][f] & 2) && g.hallCall(f, d);
                                 if (car || hall)
                                     misses << QString("%1 car %2 ran %3 floor %4 at %5 s").arg(QString::fromStdString(p.id)).arg(c).arg(d > 0 ? "up through" : "down through").arg(f + 1).arg(g.time(), 0, 'f', 1);
                                 owed[c][f] = 0;
@@ -566,6 +566,44 @@ private slots:
         QCOMPARE(g.profile().floors, profiles()[1].floors);
         g.setFloors(MaxFloors + 5);
         QCOMPARE(g.profile().floors, MaxFloors);
+    }
+
+    // The position indicator is wired through the selector's carriage, so it
+    // steps through the floors one at a time, however fast the car runs,
+    // however far the advancer leads, and on inspection.
+    void indicatorNeverSkipsFloors() {
+        for (int profile : {0, 1, 2}) {
+            Group g;
+            g.configure(profile, 2);
+            g.setFloors(MaxFloors);
+            g.setRatedSpeed(g.profile().maxSpeed);
+            g.setPassengers(true);
+            int last[2] = {g.car(0).indicatorFloor(), g.car(1).indicatorFloor()};
+            QString jumps;
+            auto watch = [&] {
+                for (int c = 0; c < 2; ++c) {
+                    const int now = g.car(c).indicatorFloor();
+                    if (std::abs(now - last[c]) > 1 && jumps.size() < 200)
+                        jumps += QString("car %1 %2→%3 at %4 s; ").arg(c).arg(last[c] + 1).arg(now + 1).arg(g.time(), 0, 'f', 2);
+                    last[c] = now;
+                }
+                return false;
+            };
+            g.car(0).registerCarCall(MaxFloors - 1);
+            runUntil(g, watch, 400);
+            // A long run on inspection, and back to automatic.
+            g.setPassengers(false);
+            runUntil(g, [&] { watch(); return g.quiescent(); }, 300);
+            Elevator &e = g.car(0);
+            e.setInspection(true);
+            runUntil(g, watch, 1);
+            e.setInspectionRun(-1);
+            runUntil(g, watch, 30);
+            e.setInspectionRun(0);
+            e.setInspection(false);
+            runUntil(g, [&] { watch(); return g.quiescent(); }, 120);
+            QVERIFY2(jumps.isEmpty(), qPrintable(QString("profile %1: %2").arg(profile).arg(jumps)));
+        }
     }
 
     void overloadedCarAlwaysTries() {
@@ -768,16 +806,17 @@ private slots:
         }
     }
 
-    // Loaded past 80 %, the car runs by hall calls to deliver its riders.
-    void fullCarBypassesHallCalls() {
+    // There is no load-weighing switch: a full car stops for hall calls in
+    // its direction all the same.
+    void fullCarStillAnswersHallCalls() {
         Group g;
         Elevator &e = g.car(0);
-        e.setExtraLoad(g.profile().capacity * 0.85);
+        e.setExtraLoad(g.profile().capacity * 0.95);
         e.registerCarCall(5);
         g.registerHallCall(3, 1);
         QVERIFY(runUntil(g, [&] { return e.door() >= 1; }, 60));
-        QCOMPARE(e.nearestFloor(), 5);
-        QVERIFY(g.hallUp(3));
+        QCOMPARE(e.nearestFloor(), 3);
+        QVERIFY(!g.hallUp(3));
     }
 
     // Worn ropes on a worn sheave let an unbalanced car creep off the floor,

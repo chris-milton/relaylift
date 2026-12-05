@@ -113,7 +113,6 @@ Elevator::Elevator(const Profile &profile, Group &group, int index)
     add(INS, "INS", Safety, 0.05, 0.05);
     add(GS, "GS", Safety, 0.03, 0.02);
     add(DL, "DL", Safety, 0.25, 0.02);
-    add(LW, "LW", Safety, 0.50, 0.50);
     if (p.drive != DriveKind::AcTwoSpeed) {
         add(MG, "MG", Safety, 0.12, 0.10);
         add(GR, "GR", Safety, 0.05, 0.05);
@@ -319,9 +318,6 @@ bool Elevator::hallCallFor(int floor, int direction) const {
 bool Elevator::callAt(int floor) const {
     if (m_bank.picked(m_carCall[floor]) || (m_homeCall && floor == 0) || floor == m_seekFloor)
         return true;
-    // A full car bypasses hall calls.
-    if (picked(LW))
-        return false;
     return hallCallFor(floor, 1) || hallCallFor(floor, -1);
 }
 
@@ -364,7 +360,7 @@ bool Elevator::stopNeeded(int floor, int direction) const {
         return true;
     if (m_bank.picked(m_carCall[floor]) || floor == m_seekFloor)
         return true;
-    if (!picked(LW) && m_group.hallCall(floor, direction))
+    if (m_group.hallCall(floor, direction))
         return true;
     return !callsBeyond(floor * m_profile.floorHeight, direction);
 }
@@ -646,10 +642,13 @@ void Elevator::physics(double dt) {
         if (m_engaged) {
             m_carriage = m_advancer * H;
         } else if (normalRun()) {
+            // The advance motor runs the carriage out to its lead; until its
+            // relay is in the carriage waits, and once there the coupling
+            // carries it along with the synchronous carriage.
             if (picked(AM)) {
                 target = lead;
                 rate = 8.0;
-            } else {
+            } else if (std::abs(m_carriage - lead) < 0.05) {
                 m_carriage = lead;
             }
         } else {
@@ -750,17 +749,15 @@ void Elevator::answerAtFloor() {
     }
     const double here = floor * m_profile.floorHeight;
     int hall = 0;
-    if (!picked(LW)) {
-        if (travel != 0) {
-            if (m_group.hallPending(floor, travel))
-                hall = travel;
-            else if (m_group.hallPending(floor, -travel) && !callsBeyond(here, travel))
-                hall = -travel;
-        } else if (m_group.hallPending(floor, 1)) {
-            hall = 1;
-        } else if (m_group.hallPending(floor, -1)) {
-            hall = -1;
-        }
+    if (travel != 0) {
+        if (m_group.hallPending(floor, travel))
+            hall = travel;
+        else if (m_group.hallPending(floor, -travel) && !callsBeyond(here, travel))
+            hall = -travel;
+    } else if (m_group.hallPending(floor, 1)) {
+        hall = 1;
+    } else if (m_group.hallPending(floor, -1)) {
+        hall = -1;
     }
     if (hall != 0) {
         m_group.cancelHallCall(floor, hall);
@@ -873,8 +870,6 @@ void Elevator::evaluateCoils(double dt) {
     coil(GS, m_door <= 0.0005);
     // The interlocks prove the hoistway door locked a moment after it closes.
     coil(DL, picked(GS));
-    // The load-weighing switch under the platform.
-    coil(LW, load() > 0.8 * p.capacity);
 
     // Standing off a floor with nothing to do (after an emergency stop, or
     // inspection), the car makes a correction run to the nearest floor.
@@ -966,6 +961,9 @@ void Elevator::evaluateCoils(double dt) {
             if (stopped && dir == 0) {
                 const bool closing = (picked(DC) || m_door <= 0) && !m_openRequest;
                 m_advancer = preferred != 0 && closing && !inspecting ? nextFloor(position, preferred) : floor;
+            } else if (inspecting) {
+                // On inspection the advancer simply follows the car.
+                m_advancer = floor;
             }
         } else if (!picked(ST) && dir * (m_advancer * H - position) <= 0.02) {
             m_advancer = nextFloor(position, dir);
@@ -987,7 +985,7 @@ void Elevator::evaluateCoils(double dt) {
         const Role pawl = dir > 0 ? UPL : DPL;
         if (!run) {
             m_engaged = false;
-            if (stopped && dir == 0)
+            if ((stopped && dir == 0) || inspecting)
                 m_advancer = floor;
             coil(UPL, false);
             coil(DPL, false);
@@ -1020,8 +1018,12 @@ void Elevator::evaluateCoils(double dt) {
         // floor ahead has a call the same switch drops the car to its slow
         // winding.
         if (!run) {
-            if (stopped && dir == 0)
-                m_advancer = floor;
+            // Standing, or on inspection, the floor relays notch along with
+            // the car, one cam at a time.
+            // Each notch waits for the last floor relay to pick up.
+            if (((stopped && dir == 0) || inspecting) && m_advancer != floor
+                && m_bank.picked(m_floorRelay[m_advancer]))
+                m_advancer += m_advancer < floor ? 1 : -1;
         } else if (!picked(SD) && dir * (m_advancer * H - position) <= 0.02) {
             m_advancer = nextFloor(position, dir);
         }
@@ -1151,6 +1153,13 @@ void Group::configure(int profile, int cars) {
     m_profileIndex = index;
     m_carCount = std::clamp(cars, 1, 2);
     reset();
+}
+
+int Elevator::indicatorFloor() const {
+    const Profile &p = m_profile;
+    if (p.selector == SelectorKind::HoistwayCams)
+        return m_advancer;
+    return std::clamp(int(std::lround(m_carriage / p.floorHeight)), 0, p.floors - 1);
 }
 
 void Group::setFloors(int floors) {

@@ -15,6 +15,8 @@ Item {
     readonly property real pixelsPerMetre: (height - 12) / metres
     function yFor(position) { return 6 + (metres - position) * pixelsPerMetre - backend.floorHeight * 0.15 * pixelsPerMetre }
 
+    // The hall buttons shrink to fit a tall building's landings.
+    readonly property int buttonSize: Math.max(11, Math.min(18, Math.floor((backend.floorHeight * pixelsPerMetre - 7) / 2)))
     readonly property real shaftsLeft: 64
     readonly property real shaftGap: 6
     readonly property real shaftWidth: Math.max(44, (width - shaftsLeft - 4 - shaftGap * (backend.carCount - 1)) / backend.carCount)
@@ -48,7 +50,7 @@ Item {
             // Hall buttons, lit by their call relays.
             Column {
                 x: 36
-                y: landing.level - 42
+                y: landing.level - 2 * root.buttonSize - 6
                 spacing: 3
                 HallButton {
                     objectName: "hallUp" + landing.index
@@ -228,15 +230,15 @@ Item {
         property string glyph
         property bool lit
         signal pressed()
-        width: 18
-        height: 18
-        radius: 9
+        width: root.buttonSize
+        height: root.buttonSize
+        radius: root.buttonSize / 2
         color: lit ? theme.colors.yellow : "transparent"
         border.color: lit ? theme.colors.yellow : theme.colors.muted
         Text {
             anchors.centerIn: parent
             text: button.glyph
-            font.pixelSize: 9
+            font.pixelSize: root.buttonSize > 14 ? 9 : 7
             color: button.lit ? theme.background : theme.foreground
         }
         MouseArea {

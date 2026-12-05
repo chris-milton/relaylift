@@ -108,7 +108,7 @@ QVariantList Backend::carIndicators() const {
     // shows the floor ahead the car can still stop at, as the real ones did.
     QVariantList list;
     for (int c = 0; c < m_group.carCount(); ++c)
-        list.append(m_group.car(c).advancerFloor());
+        list.append(m_group.car(c).indicatorFloor());
     return list;
 }
 
