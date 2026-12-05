@@ -24,9 +24,14 @@ class Backend : public QObject {
     Q_PROPERTY(int selectedCar READ selectedCar NOTIFY configChanged)
     Q_PROPERTY(int floors READ floors NOTIFY configChanged)
     Q_PROPERTY(double floorHeight READ floorHeight NOTIFY configChanged)
-    Q_PROPERTY(double slowdownDistance READ slowdownDistance NOTIFY configChanged)
+    Q_PROPERTY(double slowdownDistance READ slowdownDistance NOTIFY frame)
     Q_PROPERTY(double levelingZone READ levelingZone NOTIFY configChanged)
     Q_PROPERTY(double contractSpeed READ contractSpeed NOTIFY configChanged)
+    Q_PROPERTY(double minSpeed READ minSpeed NOTIFY configChanged)
+    Q_PROPERTY(double maxSpeed READ maxSpeed NOTIFY configChanged)
+    // The dispatcher's assignment relays, a row for each car and direction:
+    // {car, direction, relays: an index in groupRelays per floor, or -1}.
+    Q_PROPERTY(QVariantList dispatchRows READ dispatchRows NOTIFY configChanged)
     Q_PROPERTY(double capacity READ capacity NOTIFY configChanged)
     Q_PROPERTY(QString driveKind READ driveKind NOTIFY configChanged)
     Q_PROPERTY(QString selectorKind READ selectorKind NOTIFY configChanged)
@@ -44,6 +49,9 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantList relayCoil READ relayCoil NOTIFY relaysChanged)
     Q_PROPERTY(QVariantList groupPicked READ groupPicked NOTIFY relaysChanged)
     Q_PROPERTY(QVariantList groupCoil READ groupCoil NOTIFY relaysChanged)
+    // 1 held in by hand, -1 wedged out, 0 left alone.
+    Q_PROPERTY(QVariantList relayForced READ relayForced NOTIFY relaysChanged)
+    Q_PROPERTY(QVariantList groupForced READ groupForced NOTIFY relaysChanged)
     Q_PROPERTY(QVariantList log READ log NOTIFY logChanged)
 
     // The selected car, every frame.
@@ -62,6 +70,16 @@ class Backend : public QObject {
     Q_PROPERTY(int passengers READ passengers NOTIFY frame)
     Q_PROPERTY(double stretch READ stretch NOTIFY frame)
     Q_PROPERTY(double sillError READ sillError NOTIFY frame)
+    Q_PROPERTY(double motorCurrent READ motorCurrent NOTIFY frame)
+    Q_PROPERTY(double motorHeat READ motorHeat NOTIFY frame)
+    Q_PROPERTY(double fuseHeat READ fuseHeat NOTIFY frame)
+    Q_PROPERTY(bool fusesBlown READ fusesBlown NOTIFY frame)
+    Q_PROPERTY(bool overloadTripped READ overloadTripped NOTIFY frame)
+    Q_PROPERTY(bool governorTripped READ governorTripped NOTIFY frame)
+    Q_PROPERTY(bool safetiesSet READ safetiesSet NOTIFY frame)
+    Q_PROPERTY(bool safetySwitchOpen READ safetySwitchOpen NOTIFY frame)
+    Q_PROPERTY(bool finalLimit READ finalLimit NOTIFY frame)
+    Q_PROPERTY(bool brakeSlipping READ brakeSlipping NOTIFY frame)
     // Every car, every frame, for the hoistway.
     Q_PROPERTY(QVariantList carPositions READ carPositions NOTIFY frame)
     Q_PROPERTY(QVariantList carDoors READ carDoors NOTIFY frame)
@@ -72,6 +90,9 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantList waiting READ waiting NOTIFY frame)
 
     Q_PROPERTY(bool stopSwitch READ stopSwitch NOTIFY controlsChanged)
+    Q_PROPERTY(bool inspection READ inspection NOTIFY controlsChanged)
+    Q_PROPERTY(int inspectionRun READ inspectionRun NOTIFY controlsChanged)
+    Q_PROPERTY(double ratedSpeed READ ratedSpeed NOTIFY controlsChanged)
     Q_PROPERTY(double extraLoad READ extraLoad NOTIFY controlsChanged)
     Q_PROPERTY(double ropeWear READ ropeWear NOTIFY controlsChanged)
     Q_PROPERTY(bool passengersOn READ passengersOn NOTIFY controlsChanged)
@@ -92,9 +113,12 @@ public:
     int selectedCar() const { return m_selected; }
     int floors() const { return m_group.profile().floors; }
     double floorHeight() const { return m_group.profile().floorHeight; }
-    double slowdownDistance() const { return m_group.profile().slowdownDistance; }
+    double slowdownDistance() const { return car().slowdownDistance(); }
     double levelingZone() const { return m_group.profile().levelingZone; }
     double contractSpeed() const { return m_group.profile().contractSpeed; }
+    double minSpeed() const { return m_group.profile().minSpeed; }
+    double maxSpeed() const { return m_group.profile().maxSpeed; }
+    QVariantList dispatchRows() const { return m_dispatchRows; }
     double capacity() const { return m_group.profile().capacity; }
     QString driveKind() const;
     QString selectorKind() const;
@@ -109,6 +133,8 @@ public:
     QVariantList relayCoil() const { return m_coil; }
     QVariantList groupPicked() const { return m_groupPicked; }
     QVariantList groupCoil() const { return m_groupCoil; }
+    QVariantList relayForced() const { return m_forced; }
+    QVariantList groupForced() const { return m_groupForced; }
     QVariantList log() const { return m_log; }
 
     double time() const { return m_group.time(); }
@@ -126,6 +152,16 @@ public:
     int passengers() const { return car().passengers(); }
     double stretch() const { return car().stretch(); }
     double sillError() const;
+    double motorCurrent() const { return car().motorCurrent(); }
+    double motorHeat() const { return car().motorHeat(); }
+    double fuseHeat() const { return car().fuseHeat(); }
+    bool fusesBlown() const { return car().fusesBlown(); }
+    bool overloadTripped() const { return car().overloadTripped(); }
+    bool governorTripped() const { return car().governorTripped(); }
+    bool safetiesSet() const { return car().safetiesSet(); }
+    bool safetySwitchOpen() const { return car().safetySwitchOpen(); }
+    bool finalLimit() const { return car().finalLimit(); }
+    bool brakeSlipping() const { return car().brakeSlip() > 0; }
     QVariantList carPositions() const;
     QVariantList carDoors() const;
     QVariantList carLanterns() const;
@@ -135,6 +171,9 @@ public:
     QVariantList waiting() const;
 
     bool stopSwitch() const { return car().stopSwitch(); }
+    bool inspection() const { return car().inspection(); }
+    int inspectionRun() const { return car().inspectionRun(); }
+    double ratedSpeed() const { return m_group.ratedSpeed(); }
     double extraLoad() const { return m_extraLoad[m_selected]; }
     double ropeWear() const { return m_ropeWear[m_selected]; }
     bool passengersOn() const { return m_group.passengers(); }
@@ -162,6 +201,18 @@ public:
     Q_INVOKABLE void setRopeWear(double wear);
     Q_INVOKABLE void togglePassengers();
     Q_INVOKABLE void setSoundOn(bool on);
+    // A hand on a relay's armature: hold it in (1), wedge it out (-1), or
+    // let it go (0). The group's relays, or the selected car's.
+    Q_INVOKABLE void forceRelay(bool group, int index, int how);
+    Q_INVOKABLE void releaseRelays();
+    Q_INVOKABLE void setRatedSpeed(double metresPerSecond);
+    Q_INVOKABLE void toggleInspection();
+    // Holding the car-top UP (1) or DOWN (-1) button, or neither (0).
+    Q_INVOKABLE void inspectionRunning(int direction);
+    Q_INVOKABLE void replaceFuses();
+    Q_INVOKABLE void resetOverload();
+    Q_INVOKABLE void resetGovernor();
+    Q_INVOKABLE void resetSafetySwitch();
 
     // Runs the machine for this many simulated seconds at once, for tests.
     void advance(double seconds);
@@ -192,7 +243,11 @@ private:
     QElapsedTimer m_clock;
     QVariantList m_relays, m_carCallRelays, m_floorRelays;
     QVariantList m_groupRelays, m_hallUpRelays, m_hallDownRelays;
-    QVariantList m_picked, m_coil, m_groupPicked, m_groupCoil;
+    QVariantList m_picked, m_coil, m_groupPicked, m_groupCoil, m_forced, m_groupForced;
+    QVariantList m_dispatchRows;
+    std::array<int, 2> m_lanterns{};
+    std::array<bool, 2> m_blown{};
+    std::array<bool, 2> m_governors{};
     QVariantList m_log;
     bool m_paused = false;
     double m_timeScale = 1.0;

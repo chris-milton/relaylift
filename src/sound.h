@@ -26,6 +26,10 @@ public:
     void click(double weight, bool pickup);
     // The brake shoes setting on the drum, or lifting off it.
     void brake(bool set);
+    // The hall gong: one stroke for up, two for down.
+    void gong(int strokes);
+    // A fuse link blowing.
+    void bang();
     bool working() const { return m_sink != nullptr; }
 
 private:

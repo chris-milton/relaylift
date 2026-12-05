@@ -130,7 +130,9 @@ Item {
                 model: backend.floors
                 delegate: Row {
                     required property int index
-                    readonly property bool here: Math.abs(shaft.position - index * backend.floorHeight) < 0.03
+                    // The lantern at the floor the car is stopping at (or
+                    // standing at), lit from the selector as the car slows.
+                    readonly property bool here: index === (backend.carIndicators[shaft.index] || 0)
                     x: 4
                     y: root.yFor(index * backend.floorHeight) - backend.floorHeight * root.pixelsPerMetre * 0.72 - 12
                     spacing: 2

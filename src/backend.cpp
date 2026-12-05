@@ -20,6 +20,7 @@ const char *groupName(RelayGroup group) {
     case Doors: return "doors";
     case Calls: return "calls";
     case Supervisory: return "supervisory";
+    case Dispatch: return "dispatch";
     }
     return "";
 }
@@ -29,7 +30,9 @@ QVariantList describe(const RelayBank &bank) {
     for (const auto &relay : bank.relays())
         list.append(QVariantMap{{"name", QString::fromStdString(relay.name)},
                                 {"group", groupName(relay.group)},
-                                {"floor", relay.floor}});
+                                {"floor", relay.floor},
+                                {"car", relay.car},
+                                {"direction", relay.direction}});
     return list;
 }
 
@@ -239,6 +242,67 @@ void Backend::setSoundOn(bool on) {
     emit controlsChanged();
 }
 
+void Backend::forceRelay(bool group, int index, int how) {
+    RelayBank &bank = group ? m_group.bank() : car().bank();
+    if (index < 0 || index >= int(bank.relays().size()))
+        return;
+    bank.force(index, how);
+    // The hand moves the armature at once.
+    m_group.advance(0.0005);
+    publish();
+    wake();
+}
+
+void Backend::releaseRelays() {
+    m_group.bank().release();
+    for (int c = 0; c < m_group.carCount(); ++c)
+        m_group.car(c).bank().release();
+    wake();
+    publish();
+}
+
+void Backend::setRatedSpeed(double metresPerSecond) {
+    m_group.setRatedSpeed(metresPerSecond);
+    wake();
+    emit controlsChanged();
+}
+
+void Backend::toggleInspection() {
+    car().setInspection(!car().inspection());
+    wake();
+    emit controlsChanged();
+}
+
+void Backend::inspectionRunning(int direction) {
+    if (!car().inspection())
+        direction = 0;
+    if (car().inspectionRun() == direction)
+        return;
+    car().setInspectionRun(std::clamp(direction, -1, 1));
+    wake();
+    emit controlsChanged();
+}
+
+void Backend::replaceFuses() {
+    car().replaceFuses();
+    wake();
+}
+
+void Backend::resetOverload() {
+    car().resetOverload();
+    wake();
+}
+
+void Backend::resetGovernor() {
+    car().resetGovernor();
+    wake();
+}
+
+void Backend::resetSafetySwitch() {
+    car().resetSafetySwitch();
+    wake();
+}
+
 void Backend::traffic() {
     auto *random = QRandomGenerator::global();
     const int n = floors();
@@ -289,6 +353,22 @@ void Backend::rebuild() {
     }
     m_relays = describe(car().bank());
     m_groupRelays = describe(m_group.bank());
+    m_dispatchRows.clear();
+    if (m_group.carCount() > 1) {
+        for (int c = 0; c < 2; ++c) {
+            for (int direction : {1, -1}) {
+                QVariantList relays;
+                for (int f = 0; f < floors(); ++f)
+                    relays.append(m_group.assignRelay(c, f, direction));
+                m_dispatchRows.append(QVariantMap{{"car", c}, {"direction", direction}, {"relays", relays}});
+            }
+        }
+    }
+    for (int c = 0; c < m_group.carCount(); ++c) {
+        m_lanterns[c] = m_group.car(c).lantern();
+        m_blown[c] = m_group.car(c).fusesBlown();
+        m_governors[c] = m_group.car(c).governorTripped();
+    }
     m_carCallRelays.clear();
     m_floorRelays.clear();
     m_hallUpRelays.clear();
@@ -301,6 +381,8 @@ void Backend::rebuild() {
     }
     m_picked.clear();
     m_coil.clear();
+    m_forced.clear();
+    m_groupForced.clear();
     m_groupPicked.clear();
     m_groupCoil.clear();
     m_log.clear();
@@ -326,34 +408,62 @@ void Backend::publish() {
     }
     sound(events);
 
-    QVariantList picked, coil, groupPicked, groupCoil;
+    QVariantList picked, coil, forced, groupPicked, groupCoil, groupForced;
     for (const auto &relay : car().bank().relays()) {
         picked.append(relay.picked);
         coil.append(relay.coil);
+        forced.append(relay.forced);
     }
     for (const auto &relay : m_group.bank().relays()) {
         groupPicked.append(relay.picked);
         groupCoil.append(relay.coil);
+        groupForced.append(relay.forced);
     }
-    if (picked != m_picked || coil != m_coil || groupPicked != m_groupPicked || groupCoil != m_groupCoil) {
+    if (picked != m_picked || coil != m_coil || forced != m_forced || groupPicked != m_groupPicked
+        || groupCoil != m_groupCoil || groupForced != m_groupForced) {
         m_picked = picked;
         m_coil = coil;
+        m_forced = forced;
         m_groupPicked = groupPicked;
         m_groupCoil = groupCoil;
+        m_groupForced = groupForced;
         emit relaysChanged();
     }
     emit frame();
 }
 
 void Backend::sound(const std::vector<RelayEvent> &events) {
+    // What the machine room hears beyond the relays: the hall gong as a
+    // lantern lights, once for up and twice for down; and the bang of a fuse
+    // going, or the governor's jaws snapping shut.
+    std::array<int, 2> gongs{};
+    std::array<bool, 2> blown{}, governors{};
+    for (int c = 0; c < m_group.carCount(); ++c) {
+        const Elevator &e = m_group.car(c);
+        if (e.lantern() != 0 && m_lanterns[c] != e.lantern())
+            gongs[c] = e.lantern() > 0 ? 1 : 2;
+        blown[c] = e.fusesBlown() && !m_blown[c];
+        governors[c] = e.governorTripped() && !m_governors[c];
+        m_lanterns[c] = e.lantern();
+        m_blown[c] = e.fusesBlown();
+        m_governors[c] = e.governorTripped();
+    }
     if (!m_sound || !m_soundOn)
         return;
+    for (int c = 0; c < m_group.carCount(); ++c) {
+        if (gongs[c])
+            m_sound->gong(gongs[c]);
+        if (blown[c])
+            m_sound->bang();
+        if (governors[c])
+            m_sound->click(1.0, true);
+    }
     // Every car is in the same machine room.
     double mg = 0, hoist = 0, door = 0;
     for (int c = 0; c < m_group.carCount(); ++c) {
         const Elevator &e = m_group.car(c);
         mg = std::max(mg, e.mgSpeed());
-        hoist = std::max(hoist, std::abs(e.speed()) / e.profile().contractSpeed);
+        hoist = std::max(hoist, std::abs(e.speed()) / e.ratedSpeed());
         if ((e.picked(Elevator::DO) || e.picked(Elevator::DC)) && e.door() > 0 && e.door() < 1)
             door = 1;
     }

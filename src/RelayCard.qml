@@ -5,7 +5,8 @@ import QtQuick.Controls.Material
 // One relay on the controller panel: its coil, glowing while energised, and
 // its armature, pulled in against the pole face while picked up. Between the
 // two, the relay is timing: the coil is on and the armature hasn't followed
-// yet, or the other way round.
+// yet, or the other way round. A click puts a hand on the armature: held in
+// against the pole face, or (right click) wedged out, whatever the coil does.
 Item {
     id: card
     property string name
@@ -13,24 +14,39 @@ Item {
     property bool coil
     property bool picked
     property bool compact: false
+    property bool tiny: false
+    property int forced: 0
+    signal force(int how)
 
-    implicitWidth: compact ? 38 : 50
-    implicitHeight: compact ? 40 : 62
+    implicitWidth: tiny ? 30 : compact ? 38 : 50
+    implicitHeight: tiny ? 30 : compact ? 40 : 62
 
     Rectangle {
         anchors.fill: parent
         radius: Math.min(4, theme.radius)
         color: card.picked ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.14) : "transparent"
-        border.color: card.picked ? theme.accent : theme.colors.selection
+        border.color: card.forced !== 0 ? theme.colors.red : card.picked ? theme.accent : theme.colors.selection
+        border.width: card.forced !== 0 ? 2 : 1
+    }
+    // A hand on the armature: a wedge holding it in, or one keeping it out.
+    Rectangle {
+        visible: card.forced !== 0
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.margins: 2
+        width: card.tiny ? 6 : 8
+        height: width
+        rotation: 45
+        color: theme.colors.red
     }
 
     // The coil and its pole face.
     Rectangle {
         id: coilShape
-        x: 8
-        y: 8
-        width: card.compact ? 10 : 14
-        height: card.compact ? 14 : 24
+        x: card.tiny ? 5 : 8
+        y: card.tiny ? 4 : 8
+        width: card.tiny ? 7 : card.compact ? 10 : 14
+        height: card.tiny ? 10 : card.compact ? 14 : 24
         radius: 2
         color: card.coil ? theme.colors.orange : "transparent"
         border.color: card.coil ? theme.colors.orange : theme.colors.muted
@@ -38,7 +54,7 @@ Item {
             anchors.centerIn: parent
             spacing: 2
             Repeater {
-                model: card.compact ? 3 : 5
+                model: card.tiny ? 2 : card.compact ? 3 : 5
                 delegate: Rectangle {
                     width: coilShape.width - 4
                     height: 1
@@ -66,11 +82,11 @@ Item {
         }
         // The fixed contact the armature closes onto.
         Rectangle {
-            x: parent.width - 6
+            x: parent.width - (card.tiny ? 4 : 6)
             y: 1
-            width: 5
-            height: 5
-            radius: 2.5
+            width: card.tiny ? 3 : 5
+            height: width
+            radius: width / 2
             color: card.picked ? theme.accent : theme.colors.muted
         }
     }
@@ -78,15 +94,27 @@ Item {
     Label {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: card.compact ? 1 : 4
+        anchors.bottomMargin: card.compact || card.tiny ? 1 : 4
         text: card.name
-        font.pixelSize: card.compact ? 10 : 12
+        font.pixelSize: card.tiny ? 8 : card.compact ? 10 : 12
         font.bold: true
         color: card.picked ? theme.accent : theme.foreground
     }
 
-    HoverHandler { id: hover }
-    ToolTip.visible: hover.hovered && card.description !== ""
+    MouseArea {
+        id: hand
+        anchors.fill: parent
+        hoverEnabled: true
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        cursorShape: Qt.PointingHandCursor
+        onClicked: mouse => {
+            const how = mouse.button === Qt.RightButton ? -1 : 1
+            card.force(card.forced === how ? 0 : how)
+        }
+    }
+    ToolTip.visible: hand.containsMouse && card.description !== ""
     ToolTip.delay: 300
-    ToolTip.text: card.description
+    ToolTip.text: card.forced > 0 ? card.description + "\n" + qsTr("Held in by hand. Click to let go.")
+                  : card.forced < 0 ? card.description + "\n" + qsTr("Wedged out by hand. Right-click to let go.")
+                  : card.description
 }

@@ -2,42 +2,50 @@
 
 ![Relay Lift running a duplex of Otis cars](docs/screenshot.png)
 
-A simulation of vintage relay-logic passenger elevators, the kind Otis and Westinghouse installed from the 1940s to the 1960s, along with the two-speed AC car that small builders put into low buildings. Every relay has its own coil, pickup time and dropout time, and the drive, brake, doors and selector react only to relay contacts. You watch the controller sequence a trip one relay at a time, then slow the clock down to see why. You can load the car, wear its ropes, add a second car under group supervision, and listen to the machine room.
+A simulation of vintage relay-logic passenger elevators, the kind Otis and Westinghouse installed from the 1940s to the 1960s, along with the two-speed AC car that small builders put into low buildings. Every relay has its own coil, pickup time and dropout time, and the drive, brake, doors and selector react only to relay contacts. You watch the controller sequence a trip one relay at a time, then slow the clock down to see why. You can load the car past its rating and watch the fuses blow, wear its ropes, add a second car under a relay dispatcher, run the car by hand on inspection, push relays in or wedge them out with a click, and listen to the machine room.
 
 ## The machines
 
 Pick one with `M` or the Machine list.
 
-- **Otis, 1950s.** 8 floors, 350 ft/min, Ward-Leonard drive.
-  - **Selector.** A steel tape from the car turns the selector's sheave and lead screw, which carry the car crosshead past a floor bar for every landing. The advancer carriage, on its own motor (AM), waits at the next floor the car could still stop at. When the crosshead reaches that bar's slowdown contact, the advancer either steps on, or, with a call there and the stopping relay (ST) in, the slowdown relay (SD) picks up.
-  - **Drive.** The MG set starts on demand (MG, GR) and runs on for 45 seconds after the last trip. Three dashpot-timed accelerating contactors (1A, 2A, 3A) short out generator field resistance in turn.
+- **Otis, 1950s.** 8 floors, 100–500 ft/min (350 as built), Ward-Leonard drive.
+  - **Selector.** A steel tape from the car turns the selector's sheave and lead screw, which carry the car crosshead past a floor bar for every landing. The advancer carriage, on its own motor (AM), waits at the next floor the car could still stop at, and as in Dunn's US 2,271,998 it runs ahead while the doors are still closing, before the car moves. When the crosshead reaches that bar's slowdown contact, the advancer either steps on, or, with a call there and the stopping relay (ST) in, the slowdown relay (SD) picks up and the hall lantern there lights.
+  - **Drive.** The MG set starts on demand (MG, GR) and runs on for 45 seconds after the last trip. Three dashpot-timed accelerating contactors (1A, 2A, 3A) short out generator field resistance in turn, and the selector's contacts drop them again in reverse order through the slowdown, so the car comes down in steps.
   - **Leveling.** Car-top inductor relays (LU, LD) level the car into the floor.
-- **Westinghouse, 1960s.** 10 floors, 500 ft/min, regulated generator drive.
+- **Westinghouse, 1960s.** 10 floors, 200–700 ft/min (500 as built), regulated generator drive.
   - **Selector.** Modelled on Savage's US 3,160,232: a self-synchronous motor drives the synchronous carriage in step with the car. The advance carriage leads it by a slowdown distance on a lost-motion coupling.
   - **Stopping.** A pawl relay (UPL, DPL) projects a pawl that catches the floor-stop unit of the floor where the car is to stop. The gap closing between the two carriages brings the speed pattern down smoothly, with no steps.
-- **Two-speed AC.** 6 floors, 150 ft/min, a two-speed induction motor with no MG set.
+- **Two-speed AC.** 6 floors, 50–200 ft/min (150 as built), a two-speed induction motor with no MG set.
   - **Selector.** There is no selector machine. Cams in the hoistway work a car-top switch, and a row of floor relays (1FL…) remembers which floor the car is bound for.
   - **Stopping.** The slowdown cam transfers the motor from its fast winding (F) to its slow one (S), and the stop cam sets the brake.
   - **No releveling.** Where the car stops depends on its load and direction, within a few centimetres.
 
-Haughton and Montgomery built relay cars too. I couldn't find enough detail about their selectors to model them faithfully, so they aren't here.
+The rated speed slider (`.` and `,`) changes the machine's contract speed; slowdown distances, the speed pattern and the governor's tripping speed follow it, and a new speed takes effect once the car is standing. Haughton and Montgomery built relay cars too. I couldn't find enough detail about their selectors to model them faithfully, so they aren't here.
 
 ## What all of them do
 
-- **Selective-collective operation.** The car keeps its direction preference (UP, DP) while there are calls ahead. It stops for car calls and for hall calls in its direction, and answers a call the other way only at the far end of its travel. A call placed after its floor's slowdown point is passed by, as it was on the real machines.
+- **Selective-collective operation.** The car keeps its direction preference (UP, DP) while there are calls ahead. It stops for car calls and for hall calls in its direction, and answers a call the other way only at the far end of its travel. The lantern lights as the car slows, and its direction holds the preference until the doors close, so a car that stopped for an up call leaves going up. A call placed after its floor's slowdown point is passed by, as it was on the real machines, and answered on the way back. A car left between floors finds the nearest landing on its own.
 - **Load.** Freight and passengers load the car. The car runs slower loaded up than empty, and stops differently with a heavy load than a light one.
   - Over 80 % full, the load-weighing relay (LW) bypasses hall calls.
-  - Over capacity, the overload relay (OL) holds the doors open until someone steps off.
+  - Over capacity, it still runs, as the old cars did, and you find out what that costs. The motor draws more current; a long overloaded run heats the thermal overload relay (OL) until it trips; a heavy one blows the main fuses and the controller goes dead; and a car too heavy for its brake runs away down the shaft until the governor trips, then sets the car safeties on the rails.
 - **Ropes.** The hoist ropes stretch with the load and with the length of rope below the sheave. Worn ropes stretch more, bounce longer, and with a heavy unbalance creep against the brake.
   - On the two MG cars, a car left off the sill by stretch is releveled (RL) after a moment to settle, with its doors open.
   - On the AC car, it is left where it is.
-- **Two cars.** With a second car (`G`), the group's supervisory relays share the work:
-  - One car parks at the lobby (PA, PB) and leaves hall calls to the free car.
-  - A hall-call timer (HT) sends the parked car too when calls have waited too long.
-  - Both cars answer to the same hall buttons. `Tab` or a click on a shaft selects which car the panels show.
+- **Two cars and a dispatcher.** With a second car (`G`), a dispatcher relay panel shares out the hall calls:
+  - In-service relays (ISA, ISB) say which cars it may use. A car on inspection, stopped, or with its safety string open drops out, and its calls are thrown over to the other car, as in Watson's US 2,284,113.
+  - Each hall call is given to one car by an assignment relay (A3U, B5D…), chosen on the time to reach it and the stops on the way, the nearest car in the right direction, as Westinghouse described in 1933. A call stays with its car once given.
+  - One car parks at the lobby (PA, PB) and leaves hall calls to the free car. A hall call timer (HT) brings the parked car in too when calls have waited 20 seconds.
+  - A car still stops for any hall call in its direction that it passes, assigned to it or not. `Tab` or a click on a shaft selects which car the panels show.
 - **Passengers.** Passengers (`P`) arrive at random, press hall buttons, board, press car buttons and get off.
 - **Sound.** The MG set hums, the hoist motor growls, contactors clatter, the brake thumps and the door operator whirs. All of it is synthesized as it happens.
 - **Doors and safety.** The car runs only with the gate switch (GS) closed and the hoistway door locks (DL) proved. The car stop switch opens the safety string (SAF) and sets the brake wherever the car is.
+- **The machine room.** Everything that trips stays tripped until you put it right, as the codes require:
+  - **Main fuses** (`F`) blow on a heavy overload. Replace them.
+  - **The motor overload relay** (`E`) trips on a long one, and resets only once it has cooled.
+  - **The overspeed governor** (`R`) opens its switch at 115 % of rated speed, and grips its rope a little faster still, going down, setting the car safeties. Reset the governor and the car safety switch (`X`), then run the car up on inspection to pull the safeties free.
+  - **Final limits** open if the car overtravels a terminal landing. Inspection can back it off.
+- **Inspection.** The car-top inspection switch (`I`) cuts out automatic operation, car calls and the doors. The car then moves only while UP or DOWN is held (the arrow keys, or the buttons on the car station), at inspection speed, half the rated speed and never more than 150 ft/min.
+- **Your hands on the relays.** Click a relay to hold its armature in by hand, right-click to wedge it out, as a mechanic does with a screwdriver; click again to let go, or `H` to let go of all of them. The rest of the controller then does whatever those contacts tell it, sensible or not.
 
 Hover any relay to see what it does. The Sequence panel logs every relay as it picks up and drops out.
 
@@ -46,8 +54,11 @@ Hover any relay to see what it does. The Sequence panel logs every relay as it p
 - **Otis.** The tape-driven selector and advancer: Otis wiring diagrams C-985B and C-1015B, and patents US 2,271,998 and US 2,247,955.
 - **Westinghouse.** The selsyn selector, advance carriage and pawl: US 3,160,232. The pattern drive and leveling: US 2,414,562 and US 3,902,572.
 - **Two-speed AC.** The car's cams, floor relays and stopping accuracy: Nidec MCE's notes on two-speed AC control, and an excerpt from Wiley's *Essentials of Elevatoring*.
+- **The stepped slowdown.** Dunn, US 2,271,998: selector switches close the accelerating contactors in turn and open them in reverse on the slowdown; the advancer moves during door closing.
+- **Group dispatching.** Watson, US 2,284,113 (throw-over relays); Glaser, US 3,412,826 (the free and parked cars); Gina Barney's history of lift traffic control (Westinghouse's 1933 nearest-car rule).
+- **Governors and safeties.** California Code of Regulations Title 8, §3036, and the governor rules it follows: the switch opens before the jaws, stays open until reset by hand, and slow cars have a minimum tripping speed. Car-top inspection stations: constant-pressure buttons and an inspection speed of at most 150 ft/min.
 
-Distances, speeds and timings are representative, not taken from one installation.
+Distances, speeds and timings are representative, not taken from one installation. The dispatcher's cost rule, the fuse and overload heating curves, and the exact wiring of the inspection and throw-over circuits are my own reconstructions in the spirit of those sources, not copies of a particular controller.
 
 ## Keyboard
 
@@ -60,8 +71,16 @@ Distances, speeds and timings are representative, not taken from one installatio
 | `P` | Passengers arrive on their own |
 | `O` / `C` | Door open / door close button |
 | `S` | Car stop switch |
+| `I` | Inspection switch on the car top |
+| `↑` / `↓` (held) | Run up or down on inspection |
 | `+` / `−` | More or less freight, 100 kg |
 | `W` / `Shift+W` | More or less rope wear |
+| `.` / `,` | Rated speed up or down, 25 ft/min |
+| `F` | Replace the main fuses |
+| `E` | Reset the motor overload relay |
+| `R` | Reset the governor |
+| `X` | Reset the car safety switch |
+| `H` | Take your hands off every relay |
 | `M` | Next machine |
 | `G` | One car or two |
 | `Tab` | Select the other car |
@@ -72,7 +91,7 @@ Distances, speeds and timings are representative, not taken from one installatio
 | `?` | Show or hide the shortcuts |
 | `Q` | Quit |
 
-The hall buttons, the car station, the sliders and the toggles can be clicked too.
+The hall buttons, the car station, the relays, the machine room's reset buttons, the sliders and the toggles can be clicked too.
 
 ## Build
 

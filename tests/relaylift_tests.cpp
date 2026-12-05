@@ -299,6 +299,113 @@ private slots:
         QCOMPARE(stops, (QList<int>{5, 7, 3}));
     }
 
+    // Every machine stops level at its sill over the speeds it can be
+    // adjusted to, light or loaded, up and down.
+    void stopsLevelAtEverySpeed() {
+        QStringList bad;
+        for (int profile = 0; profile < 3; ++profile) {
+            const Profile &p = profiles()[profile];
+            for (double v : {p.minSpeed, p.contractSpeed, p.maxSpeed}) {
+                for (double share : {0.0, 0.5, 1.0}) {
+                    Group g;
+                    g.configure(profile, 1);
+                    g.setRatedSpeed(v);
+                    Elevator &e = g.car(0);
+                    e.setExtraLoad(share * p.capacity);
+                    for (int target : {3, 1, p.floors - 1, 0}) {
+                        e.registerCarCall(target);
+                        if (!runUntil(g, [&] { return e.door() >= 1; }, 120)) {
+                            bad << QString("%1 %2 m/s %3: never reached %4 (at %5 m, v %6, dir %7, fuses %8, OL %9, gov %10, seek, U%11 D%12 UP%13 DP%14 SAF%15 door %16 BK%17)").arg(QString::fromStdString(p.id)).arg(v).arg(share).arg(target + 1).arg(e.position()).arg(e.speed()).arg(e.direction()).arg(e.fusesBlown()).arg(e.overloadTripped()).arg(e.governorTripped()).arg(e.picked(Elevator::U)).arg(e.picked(Elevator::D)).arg(e.picked(Elevator::UP)).arg(e.picked(Elevator::DP)).arg(e.picked(Elevator::SAF)).arg(e.door()).arg(e.picked(Elevator::BK));
+                            break;
+                        }
+                        // As the doors open, before any relevel.
+                        const double error = e.position() - target * p.floorHeight;
+                        const double allowed = profile == 2 ? 0.036 : 0.010;
+                        if (std::abs(error) > allowed || e.nearestFloor() != target)
+                            bad << QString("%1 %2 m/s load %3 floor %4: %5 mm").arg(QString::fromStdString(p.id)).arg(v).arg(share).arg(target + 1).arg(error * 1000, 0, 'f', 1);
+                        runUntil(g, [&] { return e.door() <= 0; }, 30);
+                    }
+                }
+            }
+        }
+        QVERIFY2(bad.isEmpty(), qPrintable(bad.join("\n")));
+    }
+
+    // Selective-collective operation under random traffic, on every machine,
+    // with one car and two: a car never runs through a floor where a call
+    // for its direction was registered before it reached that floor's
+    // slowdown point, and no call waits forever.
+    void neverMissesACall() {
+        for (int profile = 0; profile < 3; ++profile) {
+            for (int cars = 1; cars <= 2; ++cars) {
+                Group g;
+                g.configure(profile, cars);
+                const Profile &p = g.profile();
+                const double H = p.floorHeight;
+                std::mt19937 random(profile * 10 + cars);
+                // For each car and floor, the calls it had to stop for when it
+                // passed the floor's slowdown point.
+                std::vector<std::array<int, MaxFloors>> owed(cars);
+                for (auto &o : owed)
+                    o.fill(0);
+                std::vector<double> last(cars);
+                for (int c = 0; c < cars; ++c)
+                    last[c] = g.car(c).position();
+                std::array<std::array<double, 3>, MaxFloors> since{};
+                QStringList misses;
+                double nextCall = 1;
+                double longest = 0;
+                QString worst;
+                runUntil(g, [&] {
+                    if (g.time() > nextCall) {
+                        nextCall = g.time() + 4 + std::uniform_real_distribution<double>(0, 20 / cars)(random);
+                        const int f = std::uniform_int_distribution<int>(0, p.floors - 1)(random);
+                        switch (std::uniform_int_distribution<int>(0, 2)(random)) {
+                        case 0: g.car(std::uniform_int_distribution<int>(0, cars - 1)(random)).registerCarCall(f); break;
+                        case 1: g.registerHallCall(f, 1); break;
+                        default: g.registerHallCall(f, -1); break;
+                        }
+                    }
+                    for (int c = 0; c < cars; ++c) {
+                        const Elevator &e = g.car(c);
+                        const int d = e.direction();
+                        const double now = e.position();
+                        for (int f = 0; f < p.floors; ++f) {
+                            const double slowdown = f * H - d * p.slowdownDistance;
+                            if (d != 0 && e.normalRun() && (last[c] - slowdown) * (now - slowdown) <= 0 && last[c] != now)
+                                owed[c][f] = (e.carCall(f) ? 1 : 0) | (g.hallCall(f, d) ? 2 : 0);
+                            const double sill = f * H;
+                            if (d != 0 && std::abs(e.speed()) > 0.3 && (last[c] - sill) * (now - sill) < 0) {
+                                const bool car = (owed[c][f] & 1) && e.carCall(f);
+                                const bool hall = (owed[c][f] & 2) && g.hallCall(f, d) && !e.picked(Elevator::LW);
+                                if (car || hall)
+                                    misses << QString("%1 car %2 ran %3 floor %4 at %5 s").arg(QString::fromStdString(p.id)).arg(c).arg(d > 0 ? "up through" : "down through").arg(f + 1).arg(g.time(), 0, 'f', 1);
+                                owed[c][f] = 0;
+                            }
+                        }
+                        last[c] = now;
+                    }
+                    // How long any call has waited.
+                    for (int f = 0; f < p.floors; ++f) {
+                        bool on[3] = {g.hallUp(f), g.hallDown(f), false};
+                        for (int c = 0; c < cars; ++c)
+                            on[2] = on[2] || g.car(c).carCall(f);
+                        for (int k = 0; k < 3; ++k) {
+                            since[f][k] = on[k] ? (since[f][k] == 0 ? g.time() : since[f][k]) : 0;
+                            if (on[k] && g.time() - since[f][k] > longest) {
+                                longest = g.time() - since[f][k];
+                                worst = QString("floor %1 %2 from %3 s").arg(f + 1).arg(k == 0 ? "up" : k == 1 ? "down" : "car").arg(since[f][k], 0, 'f', 1);
+                            }
+                        }
+                    }
+                    return false;
+                }, 900);
+                QVERIFY2(misses.isEmpty(), qPrintable(misses.join("; ")));
+                QVERIFY2(longest < 150, qPrintable(QString("%1 %2 cars: a call waited %3 s, %4").arg(QString::fromStdString(p.id)).arg(cars).arg(longest).arg(worst)));
+            }
+        }
+    }
+
     // A call registered after the car has passed that floor's slowdown point
     // finds the advancer already gone on, so the car runs by.
     void lateCallIsPassed() {
@@ -424,19 +531,179 @@ private slots:
         QVERIFY(top[0] > top[1] + 0.05);
     }
 
-    void overloadHoldsTheDoorsOpen() {
+    // An overloaded car is not refused: it runs, slower lifting and faster
+    // lowering, and gets there.
+    void overloadedCarStillRuns() {
         Group g;
         Elevator &e = g.car(0);
+        e.setExtraLoad(g.profile().capacity * 1.2);
         e.registerCarCall(4);
-        e.pressDoorOpen();
-        QVERIFY(runUntil(g, [&] { return e.door() >= 1; }, 10));
-        e.setExtraLoad(g.profile().capacity * 1.1);
-        runUntil(g, [] { return false; }, 15);
-        QVERIFY(e.picked(Elevator::OL));
-        QCOMPARE(e.door(), 1.0);
-        QVERIFY(!e.normalRun());
+        QVERIFY(runUntil(g, [&] { return e.door() >= 1; }, 60));
+        QCOMPARE(e.nearestFloor(), 4);
+        QVERIFY(!e.fusesBlown());
+    }
+
+    // Far past capacity, lifting draws more than twice the motor's rated
+    // current; the main fuses blow, the controller goes dead, and the brake
+    // sets wherever the car is. New fuses, and the car finds a floor.
+    void heavyOverloadBlowsTheFuses() {
+        Group g;
+        Elevator &e = g.car(0);
+        e.setExtraLoad(g.profile().capacity * 1.7);
+        e.registerCarCall(7);
+        QVERIFY(runUntil(g, [&] { return e.fusesBlown(); }, 60));
+        QVERIFY(runUntil(g, [&] { return e.speed() == 0 && !e.picked(Elevator::BK); }, 5));
+        QVERIFY(!e.picked(Elevator::SAF));
+        QVERIFY(!e.carCall(7));
+        QVERIFY(e.nearestFloor() < 7);
         e.setExtraLoad(0);
-        QVERIFY(runUntil(g, [&] { return e.nearestFloor() == 4 && e.door() >= 1; }, 60));
+        QVERIFY(e.replaceFuses());
+        QVERIFY(runUntil(g, [&] { return g.quiescent(); }, 120));
+        const double H = g.profile().floorHeight;
+        QVERIFY2(std::abs(e.position() - e.nearestFloor() * H) < 0.02, qPrintable(QString::number(e.position())));
+    }
+
+    // A long run of overloaded trips heats the motor until its thermal
+    // overload relay opens the safety string. It resets only once cool.
+    void longOverloadTripsTheOverloadRelay() {
+        Group g;
+        Elevator &e = g.car(0);
+        e.setExtraLoad(g.profile().capacity * 1.45);
+        e.registerCarCall(7);
+        bool open = false;
+        QVERIFY(runUntil(g, [&] {
+            if (e.door() >= 1 && !open)
+                e.registerCarCall(7 - e.nearestFloor());
+            open = e.door() >= 1;
+            return e.overloadTripped();
+        }, 300));
+        QVERIFY(!e.fusesBlown());
+        QVERIFY(runUntil(g, [&] { return !e.picked(Elevator::OL) && !e.picked(Elevator::SAF); }, 1));
+        QVERIFY(!e.resetOverload());
+        e.setExtraLoad(0);
+        QVERIFY(runUntil(g, [&] { return e.motorHeat() < 0.6; }, 120));
+        QVERIFY(e.resetOverload());
+        QVERIFY(runUntil(g, [&] { return e.picked(Elevator::SAF); }, 1));
+    }
+
+    // A car loaded past what the brake can hold slides down; the governor
+    // opens its switch, then grips its rope and sets the car's safeties. The
+    // governor and the safety switch are reset by hand, and the safeties are
+    // freed by running the car up on inspection.
+    void runawayTripsTheGovernor() {
+        Group g;
+        Elevator &e = g.car(0);
+        e.registerCarCall(7);
+        QVERIFY(runUntil(g, [&] { return e.door() >= 1; }, 60));
+        runUntil(g, [&] { return e.door() <= 0; }, 20);
+        e.setExtraLoad(g.profile().capacity * 2.2);
+        QVERIFY(runUntil(g, [&] { return e.safetiesSet(); }, 20));
+        QVERIFY(e.governorTripped());
+        QVERIFY(e.safetySwitchOpen());
+        QVERIFY(runUntil(g, [&] { return e.speed() == 0; }, 5));
+        const double held = e.position();
+        runUntil(g, [] { return false; }, 5);
+        QVERIFY(std::abs(e.position() - held) < 0.02);
+        QVERIFY(!e.picked(Elevator::SAF));
+
+        e.setExtraLoad(0);
+        QVERIFY(e.resetGovernor());
+        QVERIFY(e.resetSafetySwitch());
+        e.setInspection(true);
+        QVERIFY(runUntil(g, [&] { return e.picked(Elevator::INS) && e.picked(Elevator::SAF); }, 2));
+        e.setInspectionRun(1);
+        QVERIFY(runUntil(g, [&] { return !e.safetiesSet(); }, 10));
+        e.setInspectionRun(0);
+        e.setInspection(false);
+        QVERIFY(runUntil(g, [&] { return g.quiescent(); }, 120));
+        QVERIFY(std::abs(e.position() - e.nearestFloor() * g.profile().floorHeight) < 0.02);
+    }
+
+    // On inspection the car buttons are dead, the doors stay shut, and the
+    // car moves at inspection speed only while a button is held.
+    void inspectionRunsOnlyWhileHeld() {
+        for (int profile = 0; profile < 3; ++profile) {
+            Group g;
+            g.configure(profile, 1);
+            Elevator &e = g.car(0);
+            e.setInspection(true);
+            e.registerCarCall(3);
+            QVERIFY(!e.carCall(3));
+            runUntil(g, [] { return false; }, 1);
+            QVERIFY(e.picked(Elevator::INS));
+            e.setInspectionRun(1);
+            double fastest = 0;
+            runUntil(g, [&] {
+                fastest = std::max(fastest, e.speed());
+                return false;
+            }, 6);
+            QVERIFY2(e.position() > 0.5, qPrintable(QString::number(e.position())));
+            QVERIFY(fastest <= e.inspectionSpeed() * 1.12);
+            QCOMPARE(e.door(), 0.0);
+            e.setInspectionRun(0);
+            QVERIFY(runUntil(g, [&] { return e.speed() == 0; }, 2));
+            const double stood = e.position();
+            runUntil(g, [] { return false; }, 3);
+            QVERIFY(std::abs(e.position() - stood) < 0.005);
+        }
+    }
+
+    // A relay wedged out by hand stops what depends on it; one held in by
+    // hand acts as if its coil were energised.
+    void relaysForcedByHand() {
+        Group g;
+        Elevator &e = g.car(0);
+        e.bank().force(e.role(Elevator::SAF), -1);
+        e.registerCarCall(3);
+        runUntil(g, [] { return false; }, 5);
+        QCOMPARE(e.position(), e.stretch() > 0 ? e.position() : 0.0);
+        QVERIFY(e.direction() == 0 && std::abs(e.position()) < 0.01);
+        e.bank().force(e.role(Elevator::SAF), 0);
+        QVERIFY(runUntil(g, [&] { return e.door() >= 1; }, 60));
+        QCOMPARE(e.nearestFloor(), 3);
+        // A car call relay held in sends the car there, and keeps it coming.
+        runUntil(g, [&] { return e.door() <= 0; }, 20);
+        e.bank().force(e.carCallRelay(6), 1);
+        QVERIFY(runUntil(g, [&] { return e.door() >= 1; }, 60));
+        QCOMPARE(e.nearestFloor(), 6);
+        QVERIFY(e.carCall(6));
+    }
+
+    // The dispatcher gives each hall call to one car by its assignment relay,
+    // and throws a car's calls over to the other when it leaves service.
+    void dispatcherAssignsAndThrowsOver() {
+        Group g;
+        g.configure(0, 2);
+        g.car(1).registerCarCall(6);
+        QVERIFY(runUntil(g, [&] { return g.car(1).door() >= 1; }, 60));
+        runUntil(g, [&] { return g.car(1).door() <= 0; }, 20);
+        QVERIFY(g.parked(0));
+        g.registerHallCall(4, -1);
+        QVERIFY(runUntil(g, [&] { return g.assigned(1, 4, -1); }, 1));
+        QVERIFY(!g.assigned(0, 4, -1));
+        // Car B goes onto inspection before it gets there.
+        g.car(1).setInspection(true);
+        QVERIFY(runUntil(g, [&] { return g.assigned(0, 4, -1); }, 2));
+        QVERIFY(runUntil(g, [&] { return g.car(0).door() >= 1; }, 60));
+        QCOMPARE(g.car(0).nearestFloor(), 4);
+    }
+
+    // The rated speed is adjustable: the car runs at what it is set to.
+    void ratedSpeedIsAdjustable() {
+        for (double v : {0.75, 2.5}) {
+            Group g;
+            g.setRatedSpeed(v);
+            Elevator &e = g.car(0);
+            e.setExtraLoad(g.profile().capacity * 0.45);
+            e.registerCarCall(7);
+            double fastest = 0;
+            QVERIFY(runUntil(g, [&] {
+                fastest = std::max(fastest, e.speed());
+                return e.door() >= 1;
+            }, 90));
+            QVERIFY2(std::abs(fastest - v) < 0.06 * v, qPrintable(QString("%1 %2").arg(v).arg(fastest)));
+            QVERIFY(!e.governorTripped());
+        }
     }
 
     // Loaded past 80 %, the car runs by hall calls to deliver its riders.
@@ -819,6 +1086,43 @@ private slots:
         QTest::keyClick(window, Qt::Key_P);
         QVERIFY(backend.passengersOn());
         backend.advance(60);
+        auto *dispatcher = item(window->contentItem(), "dispatcher");
+        QVERIFY(dispatcher && dispatcher->isVisible());
+        QTest::keyClick(window, Qt::Key_P);
+        QTest::keyClick(window, Qt::Key_G);
+        QCOMPARE(backend.carCount(), 1);
+
+        // A click on a relay holds it in by hand; a right click wedges it
+        // out; H lets go of everything.
+        auto *saf = item(window->contentItem(), "relay_SAF");
+        QVERIFY(saf);
+        const QPoint centre = saf->mapToScene(QPointF(saf->width() / 2, saf->height() / 2)).toPoint();
+        QTest::mouseClick(window, Qt::RightButton, {}, centre);
+        const int safIndex = backend.group().car(0).role(Elevator::SAF);
+        QTRY_COMPARE(backend.relayForced().at(safIndex).toInt(), -1);
+        QVERIFY(!backend.group().car(0).picked(Elevator::SAF));
+        QTest::keyClick(window, Qt::Key_H);
+        QTRY_COMPARE(backend.relayForced().at(safIndex).toInt(), 0);
+
+        // Inspection: I, then the up arrow held runs the car.
+        QTest::keyClick(window, Qt::Key_I);
+        QVERIFY(backend.inspection());
+        backend.advance(4);
+        const double before = backend.position();
+        QTest::keyPress(window, Qt::Key_Up);
+        QCOMPARE(backend.inspectionRun(), 1);
+        backend.advance(8);
+        QTest::keyRelease(window, Qt::Key_Up);
+        QCOMPARE(backend.inspectionRun(), 0);
+        QVERIFY2(backend.position() > before + 0.2, qPrintable(QString("%1 %2").arg(before).arg(backend.position())));
+        QTest::keyClick(window, Qt::Key_I);
+        QVERIFY(!backend.inspection());
+
+        // The rated speed, from the keyboard.
+        const double rated = backend.ratedSpeed();
+        QTest::keyClick(window, Qt::Key_Period);
+        QVERIFY(backend.ratedSpeed() > rated);
+        QTRY_VERIFY(std::abs(item(window->contentItem(), "speedSlider")->property("value").toDouble() - backend.ratedSpeed()) < 1e-9);
 
         auto *help = window->findChild<QObject *>("help");
         QTest::keyClick(window, '?');

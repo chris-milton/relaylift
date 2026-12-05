@@ -22,8 +22,10 @@
 // in the hoistway, and a relay follows its coil only after its pickup or
 // dropout time, so the controller sequences itself the way the real one did.
 // The car hangs on ropes that stretch with the load and the length of rope
-// paid out, and more so as they wear; the load changes how fast the motor
-// runs and how hard the brake stops it.
+// paid out, and more so as they wear. The hoist motor has only so much
+// torque, the brake only so much grip, and the fuses, the motor's overload
+// relay and the overspeed governor are there for when a load asks for more:
+// they trip, and stay tripped until someone resets them by hand.
 
 constexpr int MaxFloors = 10;
 constexpr double Gravity = 9.81;
@@ -38,21 +40,24 @@ struct Profile {
     SelectorKind selector;
     int floors;
     double floorHeight;
-    double contractSpeed;    // m/s
-    double slowdownDistance; // m, as set on the selector or the cams
+    double contractSpeed;    // m/s, as the machine left the factory
+    double slowdownDistance; // m, as set on the selector or the cams for it
     double levelingZone;     // m, the length of the leveling vanes; 0 without
     double stopLead;         // m, how far short of the sill the stop is made
     double capacity;         // kg
     double carMass;          // kg
     double overbalance;      // the counterweight is the car plus this of capacity
     double droop;            // speed lost per unit of unbalance, of contract speed
-    double brake;            // m/s², the brake's retardation with a balanced load
+    double brake;            // the brake's grip, in full-load torques
     bool relevel;
+    double minSpeed; // m/s, the range the controller can be adjusted over
+    double maxSpeed;
+    double torque;   // the most the drive gives, in rated torques
 };
 
 const std::vector<Profile> &profiles();
 
-enum RelayGroup { Safety, Drive, Selector, Doors, Calls, Supervisory };
+enum RelayGroup { Safety, Drive, Selector, Doors, Calls, Supervisory, Dispatch };
 
 struct Relay {
     std::string name;
@@ -60,6 +65,10 @@ struct Relay {
     double pickup;
     double dropout;
     int floor = -1;
+    int car = -1;      // a dispatcher relay's car
+    int direction = 0; // a hall call or dispatcher relay's direction
+    // Held in (1) or wedged out (-1) by hand, whatever its coil does.
+    int forced = 0;
     bool coil = false;
     bool picked = false;
     double timer = 0;
@@ -80,6 +89,15 @@ public:
     void settle();
     void update(double dt, double time, int bank, std::vector<RelayEvent> &events);
     bool picked(int relay) const { return relay >= 0 && m_relays[relay].picked; }
+    bool heldIn(int relay) const { return relay >= 0 && m_relays[relay].forced > 0; }
+    void force(int relay, int how) {
+        if (relay >= 0 && relay < int(m_relays.size()))
+            m_relays[relay].forced = how > 0 ? 1 : how < 0 ? -1 : 0;
+    }
+    void release() {
+        for (auto &relay : m_relays)
+            relay.forced = 0;
+    }
     void coil(int relay, bool energised) {
         if (relay >= 0)
             m_relays[relay].coil = energised;
@@ -98,7 +116,7 @@ class Group;
 class Elevator {
 public:
     enum Role {
-        SAF, GS, DL, OL, LW, MG, GR,
+        SAF, OL, GOV, INS, GS, DL, LW, MG, GR,
         UP, DP, U, D, BK, A1, A2, A3, FW, SW,
         AM, ST, SD, UPL, DPL, LU, LD, RL,
         DO, DT, DC,
@@ -115,6 +133,7 @@ public:
     int carCallRelay(int floor) const { return m_carCall[floor]; }
     int floorRelay(int floor) const { return m_floorRelay[floor]; }
     bool carCall(int floor) const { return m_bank.picked(m_carCall[floor]); }
+    RelayBank &bank() { return m_bank; }
 
     void registerCarCall(int floor);
     void pressDoorOpen();
@@ -122,6 +141,36 @@ public:
     void setStopSwitch(bool run) { m_stopSwitch = run; }
     void setExtraLoad(double kg) { m_extraLoad = std::max(0.0, kg); }
     void setRopeWear(double wear) { m_ropeWear = std::clamp(wear, 0.0, 1.0); }
+    // The controller readjusted for another rated speed, selector and all;
+    // it takes effect the next time the car stands.
+    void setRatedSpeed(double v) { m_nextSpeed = std::clamp(v, m_profile.minSpeed, m_profile.maxSpeed); }
+    double ratedSpeed() const { return m_speedRated; }
+    double slowdownDistance() const;
+    double stopLead() const;
+
+    // Inspection operation from the car top: automatic operation off, and
+    // the car moved at inspection speed only while a button is held.
+    void setInspection(bool on);
+    void setInspectionRun(int direction) { m_inspectionRun = direction; }
+    bool inspection() const { return m_inspection; }
+    int inspectionRun() const { return m_inspectionRun; }
+    double inspectionSpeed() const { return std::min(0.25, 0.5 * m_speedRated); }
+
+    // What protects the machine, and the hand resets each needs.
+    bool fusesBlown() const { return m_fusesBlown; }
+    double fuseHeat() const { return m_fuseHeat; }
+    double motorHeat() const { return m_motorHeat; }
+    bool overloadTripped() const { return m_overloadTripped; }
+    bool governorTripped() const { return m_governorTripped; }
+    bool safetiesSet() const { return m_safetiesSet; }
+    bool safetySwitchOpen() const { return m_safetySwitchOpen; }
+    bool finalLimit() const;
+    double motorCurrent() const { return m_current; }
+    double brakeSlip() const { return m_brakeSlip; }
+    bool replaceFuses();
+    bool resetOverload();
+    bool resetGovernor();
+    bool resetSafetySwitch();
 
     double position() const { return m_sheave - m_stretch; }
     double speed() const { return m_speed; } // of the ropes at the sheave
@@ -138,17 +187,27 @@ public:
     double extraLoad() const { return m_extraLoad; }
     double ropeWear() const { return m_ropeWear; }
     int passengers() const { return int(m_riders.size()); }
+    // Whether another rider would squeeze in.
+    bool roomAboard() const { return load() + PassengerMass <= 1.1 * m_profile.capacity; }
     double load() const { return m_extraLoad + passengers() * PassengerMass; }
     // Positive when the car side is the heavier, in capacities.
     double unbalance() const { return load() / m_profile.capacity - m_profile.overbalance; }
     double stretch() const { return m_stretch; }
     bool homeCall() const { return m_homeCall; }
     int direction() const { return picked(U) ? 1 : picked(D) ? -1 : 0; }
-    bool normalRun() const { return direction() != 0 && !m_relevelRun; }
+    bool normalRun() const { return direction() != 0 && !m_relevelRun && !m_inspection; }
+    // In service for the dispatcher: on automatic operation with the safety
+    // string made up.
+    bool inService() const;
+    // The way the car is set to go: its preference, or the way it is running.
+    int preference() const;
     bool idle() const;
     int nearestFloor() const;
     bool anyCarCall() const;
     bool quiescent() const;
+    // The car's direction preference and its calls, for the dispatcher.
+    double farthestCall(int direction) const;
+    int stopsAhead(int direction) const;
 
     // Driven by the Group.
     void step(double dt, double time, std::vector<RelayEvent> &events);
@@ -158,9 +217,13 @@ private:
     void physics(double dt);
     void answerAtFloor();
     void evaluateCoils(double dt);
+    void protection(double dt);
+    double movingMass() const;
+    double gravityForce() const;
     void passengersAtFloor(double dt);
-    bool callAt(int floor, bool forIdle) const;
-    bool callsBeyond(double position, int direction, bool forIdle) const;
+    bool hallCallFor(int floor, int direction) const;
+    bool callAt(int floor) const;
+    bool callsBeyond(double position, int direction) const;
     bool stopNeeded(int floor, int direction) const;
     bool passedSlowdown(int floor, int direction) const;
     double staticStretch(double carPosition, double acceleration) const;
@@ -197,6 +260,23 @@ private:
     bool m_overtravel = false;
     bool m_relevelRun = false;
     bool m_homeCall = false;
+    int m_seekFloor = -1;     // a correction run to a floor, after standing off one
+    double m_offFloor = 0;
+    int m_arrival = 0;        // the way the car came in to this stop
+    double m_speedRated = 0;
+    double m_nextSpeed = 0;
+    bool m_inspection = false;
+    int m_inspectionRun = 0;
+    bool m_fusesBlown = false;
+    double m_fuseHeat = 0;
+    double m_motorHeat = 0;
+    bool m_overloadTripped = false;
+    bool m_governorTripped = false;
+    bool m_safetiesSet = false;
+    double m_safetiesAt = 0;
+    bool m_safetySwitchOpen = false;
+    double m_current = 0;
+    double m_brakeSlip = 0;
     double m_extraLoad = 0;
     double m_ropeWear = 0;
     // Riders, by the floor each is going to.
@@ -206,9 +286,9 @@ private:
     int m_boarding = 0;
     int m_boardDirection = 0;
     double m_boardingClock = 0;
-    double m_overloadClock = 0;
     bool m_doorsWereOpen = false;
     bool m_wasRunning = false;
+    bool m_slowing = false;
 };
 
 class Group {
@@ -224,6 +304,9 @@ public:
     Elevator &car(int n) { return *m_cars[n]; }
     const Elevator &car(int n) const { return *m_cars[n]; }
     const RelayBank &bank() const { return m_bank; }
+    RelayBank &bank() { return m_bank; }
+    void setRatedSpeed(double v);
+    double ratedSpeed() const { return m_speed; }
     int hallUpRelay(int floor) const { return m_hallUp[floor]; }
     int hallDownRelay(int floor) const { return m_hallDown[floor]; }
 
@@ -234,10 +317,13 @@ public:
     // Registered, or latched and about to pick up.
     bool hallPending(int floor, int direction) const;
     void cancelHallCall(int floor, int direction);
-    // Whether this idle car should take this hall call into its direction
-    // preference: one car answers each, and a car parked at the lobby leaves
-    // them to the free car.
-    bool eligible(int car, int floor, int direction) const;
+    // Whether the dispatcher has given this hall call to this car, by its
+    // assignment relay; a lone car takes every call.
+    bool assigned(int car, int floor, int direction) const;
+    int assignRelay(int car, int floor, int direction) const;
+    int serviceRelay(int car) const { return car < 2 ? m_service[car] : -1; }
+    int parkRelay(int car) const { return car < 2 ? m_park[car] : -1; }
+    int hallTimerRelay() const { return m_hallTimer; }
     bool anyHallCall() const;
     bool parked(int car) const;
 
@@ -255,6 +341,8 @@ public:
 
 private:
     void supervise(double dt);
+    void dispatch();
+    double cost(int car, int floor, int direction) const;
     void spawnPassengers();
 
     int m_profileIndex = 0;
@@ -264,6 +352,13 @@ private:
     std::array<int, MaxFloors> m_hallUp{};
     std::array<int, MaxFloors> m_hallDown{};
     std::array<int, 2> m_park{-1, -1};
+    std::array<int, 2> m_service{-1, -1};
+    // The assignment relays, by car, floor and direction (0 up, 1 down), and
+    // the car each hall call is given to.
+    std::array<std::array<std::array<int, 2>, MaxFloors>, 2> m_assign{};
+    std::array<std::array<int, 2>, MaxFloors> m_given{};
+    bool m_timedOut = false;
+    double m_speed = 0;
     int m_hallTimer = -1;
     std::vector<bool> m_latched;
     std::vector<RelayEvent> m_events;

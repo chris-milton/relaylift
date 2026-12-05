@@ -56,6 +56,23 @@ void Sound::brake(bool set) {
     wake();
 }
 
+void Sound::gong(int strokes) {
+    // A struck bell: the fundamental, and its inharmonic partial above,
+    // each stroke a moment after the last.
+    for (int i = 0; i < strokes; ++i) {
+        const double delay = -0.45 * i;
+        m_strikes.push_back({delay, 0.55, 784.0, 0.55, 0.0});
+        m_strikes.push_back({delay, 0.22, 784.0 * 2.76, 0.18, 0.05});
+    }
+    wake();
+}
+
+void Sound::bang() {
+    m_strikes.push_back({0, 2.2, 55.0, 0.12, 1.0});
+    m_strikes.push_back({0, 1.0, 900.0, 0.02, 1.0});
+    wake();
+}
+
 void Sound::wake() {
     if (m_sink && !m_timer.isActive())
         m_timer.start();
@@ -102,6 +119,11 @@ void Sound::pump() {
         }
         // Armatures striking their pole faces.
         for (auto &strike : m_strikes) {
+            // A strike still to come.
+            if (strike.age < 0) {
+                strike.age += dt;
+                continue;
+            }
             const double envelope = strike.weight * std::exp(-strike.age / strike.decay);
             const double noiseEnvelope = std::exp(-strike.age / 0.003);
             sample += envelope * 0.35 * std::sin(2 * M_PI * strike.tone * strike.age)
