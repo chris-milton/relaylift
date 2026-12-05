@@ -40,6 +40,8 @@ const std::vector<Profile> &profiles() {
          1900, 0.45, 0.01, 2.0, true, 1.02, 3.56, 3.6},
         {"ac", DriveKind::AcTwoSpeed, SelectorKind::HoistwayCams, 6, 3.05, 0.76, 0.90, 0.0, 0.040, 1135, 1300,
          0.40, 0.06, 1.9, false, 0.25, 1.02, 2.8},
+        {"otis1910", DriveKind::AcSingleSpeed, SelectorKind::DrumController, 6, 3.35, 0.51, 0.110, 0.0, 0.110, 900,
+         1100, 0.40, 0.06, 1.9, false, 0.25, 0.76, 2.8},
         {"westinghouse30", DriveKind::WardLeonard, SelectorKind::ChainNotching, 8, 3.66, 1.524, 2.10, 0.30, 0.0115,
          1135, 1450, 0.45, 0.03, 2.0, false, 0.51, 2.03, 3.6},
     };
@@ -116,7 +118,7 @@ Elevator::Elevator(const Profile &profile, Group &group, int index)
     add(INS, "INS", Safety, 0.05, 0.05);
     add(GS, "GS", Safety, 0.03, 0.02);
     add(DL, "DL", Safety, 0.25, 0.02);
-    if (p.drive != DriveKind::AcTwoSpeed) {
+    if (p.drive != DriveKind::AcTwoSpeed && p.drive != DriveKind::AcSingleSpeed) {
         add(MG, "MG", Safety, 0.12, 0.10);
         add(GR, "GR", Safety, 0.05, 0.05);
     }
@@ -147,6 +149,10 @@ Elevator::Elevator(const Profile &profile, Group &group, int index)
         break;
     case SelectorKind::HoistwayCams:
         add(SD, "SD", Selector, 0.04, 0.05);
+        break;
+    case SelectorKind::DrumController:
+        // The drum floor controller has no relays of its own: its brushes
+        // open the reversing switch's holding circuit directly.
         break;
     case SelectorKind::ChainNotching:
         add(SM, "SM", Selector, 0.04, 0.04);
@@ -205,6 +211,9 @@ double Elevator::slowdownDistance() const {
     }
     case DriveKind::AcTwoSpeed:
         return std::max(0.25, p.slowdownDistance * v / p.contractSpeed);
+    case DriveKind::AcSingleSpeed:
+        // No slowdown: the car runs at full speed to its stopping notch.
+        return stopLead();
     }
     return p.slowdownDistance;
 }
@@ -212,11 +221,23 @@ double Elevator::slowdownDistance() const {
 // How far short of the sill the stop is made. Leveling runs at the same few
 // feet a minute whatever the rated speed; a two-speed car stops from a quarter
 // of its rated speed, so the faster it is set, the earlier the brake must set.
+// How near the sill counts as at the floor. A car that levels is brought
+// within a couple of centimetres; a two-speed car stops within a few; a
+// single-speed car, braking from full speed, is left where its brake puts it,
+// as much as several inches off (its door zone is as wide), since it has no slow speed to correct with.
+double Elevator::atFloorTolerance() const {
+    if (m_profile.levelingZone > 0)
+        return 0.02;
+    return m_profile.drive == DriveKind::AcSingleSpeed ? 0.25 : 0.08;
+}
+
 double Elevator::stopLead() const {
     const Profile &p = m_profile;
+    auto travel = [](double slow) { return slow * 0.1 + slow * slow / 3.2; };
+    if (p.drive == DriveKind::AcSingleSpeed)
+        return p.stopLead * travel(m_speedRated) / travel(p.contractSpeed);
     if (p.drive != DriveKind::AcTwoSpeed)
         return p.stopLead;
-    auto travel = [](double slow) { return slow * 0.1 + slow * slow / 3.2; };
     return p.stopLead * travel(m_speedRated / 4) / travel(p.contractSpeed / 4);
 }
 
@@ -228,7 +249,7 @@ void Elevator::registerCarCall(int floor) {
 
 void Elevator::pressDoorOpen() {
     // The open button only works with the car standing at a landing.
-    const double tolerance = m_profile.levelingZone > 0 ? 0.02 : 0.08;
+    const double tolerance = atFloorTolerance();
     if (!normalRun() && !picked(INS) && std::abs(m_speed) < 0.1
         && std::abs(position() - nearestFloor() * m_profile.floorHeight) < tolerance) {
         m_openRequest = true;
@@ -336,7 +357,7 @@ bool Elevator::callAt(int floor) const {
 // leveling zone of (or, without leveling, within its stopping tolerance of)
 // is the car's own floor's, not beyond it: the car levels in to answer it.
 bool Elevator::callsBeyond(double position, int direction) const {
-    const double here = m_profile.levelingZone > 0 ? m_profile.levelingZone : 0.08;
+    const double here = m_profile.levelingZone > 0 ? m_profile.levelingZone : atFloorTolerance();
     for (int f = 0; f < m_profile.floors; ++f)
         if (direction * (f * m_profile.floorHeight - position) > here && callAt(f))
             return true;
@@ -355,7 +376,7 @@ double Elevator::farthestCall(int direction) const {
 
 int Elevator::stopsAhead(int direction) const {
     int stops = 0;
-    const double here = m_profile.levelingZone > 0 ? m_profile.levelingZone : 0.08;
+    const double here = m_profile.levelingZone > 0 ? m_profile.levelingZone : atFloorTolerance();
     for (int f = 0; f < m_profile.floors; ++f)
         if (direction * (f * m_profile.floorHeight - position()) > here && callAt(f))
             ++stops;
@@ -409,8 +430,9 @@ bool Elevator::quiescent() const {
         return false;
     if (std::abs(m_stretchRate) > 1e-5 || std::abs(m_stretch - staticStretch(position(), 0)) > 1e-5)
         return false;
-    const double rest =
-        m_profile.selector == SelectorKind::SelsynPawl ? position() : m_advancer * m_profile.floorHeight;
+    const double rest = m_profile.selector == SelectorKind::SelsynPawl || m_profile.selector == SelectorKind::DrumController
+                            ? position()
+                            : m_advancer * m_profile.floorHeight;
     if (std::abs(m_carriage - rest) > 1e-4)
         return false;
     // Worn ropes creeping over the sheave keep the car moving.
@@ -541,6 +563,18 @@ void Elevator::physics(double dt) {
         } else {
             torque = false;
             m_field = 0;
+        }
+        break;
+    case DriveKind::AcSingleSpeed:
+        // A single-speed induction motor, thrown across the line by the
+        // reversing switch: full speed or nothing, and the brake to stop.
+        if (m_fusesBlown || dir == 0 || !picked(BK)) {
+            torque = false;
+            m_field = 0;
+        } else {
+            motorTarget = dir * v - p.droop * v * u;
+            motorLag = 0.45;
+            m_field = dir;
         }
         break;
     }
@@ -676,6 +710,10 @@ void Elevator::physics(double dt) {
     case SelectorKind::HoistwayCams:
         m_carriage = m_advancer * H;
         break;
+    case SelectorKind::DrumController:
+        // The drums turn with the car, through the chain and the worm.
+        m_carriage = position();
+        break;
     case SelectorKind::ChainNotching:
         // The selector motor turns the chain sprocket until its cam opens
         // the motor's circuit with the carriages squarely on the next floor.
@@ -747,7 +785,7 @@ void Elevator::answerAtFloor() {
     const bool landing = m_landing;
     m_landing = false;
     const int floor = nearestFloor();
-    const double tolerance = m_profile.levelingZone > 0 ? 0.02 : 0.08;
+    const double tolerance = atFloorTolerance();
     if (std::abs(position() - floor * m_profile.floorHeight) > tolerance || picked(INS) || m_fusesBlown)
         return;
     if (m_homeCall && floor == 0)
@@ -859,7 +897,7 @@ void Elevator::evaluateCoils(double dt) {
     const double position = this->position();
     const int floor = nearestFloor();
     const double floorError = floor * H - position;
-    const double tolerance = p.levelingZone > 0 ? 0.02 : 0.08;
+    const double tolerance = atFloorTolerance();
     const bool atFloor = std::abs(floorError) < tolerance;
 
     // With the fuses gone the controller is dead: nothing holds in but what
@@ -1029,6 +1067,51 @@ void Elevator::evaluateCoils(double dt) {
             coil(AM, !m_engaged && std::abs(m_carriage - lead) > 0.01);
         }
         slowing = m_engaged;
+        break;
+    }
+    case SelectorKind::DrumController: {
+        // Otis's floor controller of about 1905 (Sundh, US 848,405): a
+        // chain from the hoisting drum's shaft turns, through a worm, a shaft
+        // of narrow drums, one for each floor, half a turn over the whole
+        // travel. Each drum carries a ring for up travel and one for down,
+        // and over each ring a brush that the floor's call lets down onto it
+        // (as Sundh's US 998,653 has an up and a down contact for each floor,
+        // each set on its own). The reversing switch holds in through the
+        // brushes that are down; where a ring has a notch, a slowdown
+        // distance short of its floor, the brush drops into it, opens the
+        // holding circuit, and the car stops on its brake from full speed.
+        const double lead = stopLead();
+        for (int f = 0; f < p.floors; ++f) {
+            // A car call, a hall call the way the car is going, or one the
+            // other way at the last floor with calls (stopNeeded says when
+            // that is), and the terminal landings.
+            auto brush = [&](int d) {
+                const bool call = m_bank.picked(m_carCall[f]) || f == m_seekFloor || (m_homeCall && f == 0)
+                                  || m_group.hallCall(f, d) || m_group.hallCall(f, -d)
+                                  || f == (d > 0 ? p.floors - 1 : 0);
+                return !inspecting && call && stopNeeded(f, d);
+            };
+            m_brushUp[f] = brush(1);
+            m_brushDown[f] = brush(-1);
+        }
+        if (!run) {
+            if ((stopped && dir == 0) || inspecting)
+                m_advancer = floor;
+        } else if (!m_landing) {
+            // The floor the car stops at: the first ahead whose brush is down
+            // and whose notch the car has not yet passed.
+            int target = -1;
+            for (int f = dir > 0 ? 0 : p.floors - 1; f >= 0 && f < p.floors; f += dir)
+                if (dir * (f * H - position) > lead - 0.005 && brushDown(f, dir)) {
+                    target = f;
+                    break;
+                }
+            if (target >= 0)
+                m_advancer = target;
+        }
+        // The hall lantern lights from a segment on the drum a little
+        // before the notch.
+        slowing = run && brushDown(m_advancer, dir) && dir * (m_advancer * H - position) < lead + 1.0;
         break;
     }
     case SelectorKind::ChainNotching: {

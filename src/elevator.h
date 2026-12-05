@@ -17,7 +17,8 @@
 // tape-driven selector with its advancer, Westinghouse's self-synchronous
 // selector with a lost-motion advance carriage and stop pawls, Westinghouse's
 // earlier chain-driven carriages notched a floor at a time by inductors on
-// the car, or plain hoistway cams and floor relays).
+// the car, Otis's still earlier chain-driven drum floor controller, or plain
+// hoistway cams and floor relays).
 //
 // Every coil is a boolean rung computed from relay contacts and the switches
 // in the hoistway, and a relay follows its coil only after its pickup or
@@ -33,8 +34,8 @@ constexpr int MinFloors = 2;
 constexpr double Gravity = 9.81;
 constexpr double PassengerMass = 75.0;
 
-enum class DriveKind { WardLeonard, Pattern, AcTwoSpeed };
-enum class SelectorKind { TapeAdvancer, SelsynPawl, HoistwayCams, ChainNotching };
+enum class DriveKind { WardLeonard, Pattern, AcTwoSpeed, AcSingleSpeed };
+enum class SelectorKind { TapeAdvancer, SelsynPawl, HoistwayCams, ChainNotching, DrumController };
 
 struct Profile {
     std::string id;
@@ -149,6 +150,7 @@ public:
     double ratedSpeed() const { return m_speedRated; }
     double slowdownDistance() const;
     double stopLead() const;
+    double atFloorTolerance() const;
 
     // Inspection operation from the car top: automatic operation off, and
     // the car moved at inspection speed only while a button is held.
@@ -156,7 +158,11 @@ public:
     void setInspectionRun(int direction) { m_inspectionRun = direction; }
     bool inspection() const { return m_inspection; }
     int inspectionRun() const { return m_inspectionRun; }
-    double inspectionSpeed() const { return std::min(0.25, 0.5 * m_speedRated); }
+    // A single-speed motor has no slower speed to give: on inspection it
+    // runs at its rated speed, slow enough on such a car.
+    double inspectionSpeed() const {
+        return m_profile.drive == DriveKind::AcSingleSpeed ? m_speedRated : std::min(0.25, 0.5 * m_speedRated);
+    }
 
     // What protects the machine, and the hand resets each needs.
     bool fusesBlown() const { return m_fusesBlown; }
@@ -183,6 +189,11 @@ public:
     double door() const { return m_door; }
     double carriage() const { return m_carriage; } // metres, the advance carriage
     int advancerFloor() const { return m_advancer; }
+    // The drum floor controller's brush for this floor and direction, let
+    // down onto its ring because the car is to stop there.
+    bool brushDown(int floor, int direction) const {
+        return floor >= 0 && floor < MaxFloors && (direction > 0 ? m_brushUp[floor] : m_brushDown[floor]);
+    }
     // The floor the car position indicator lights. It is wired through the
     // selector's moving carriage, so it steps from floor to floor as the
     // carriage passes each one and never skips.
@@ -242,6 +253,8 @@ private:
     std::array<int, RoleCount> m_role{};
     std::array<int, MaxFloors> m_carCall{};
     std::array<int, MaxFloors> m_floorRelay{};
+    std::array<bool, MaxFloors> m_brushUp{};
+    std::array<bool, MaxFloors> m_brushDown{};
     std::vector<bool> m_latched;
 
     double m_sheave = 0;

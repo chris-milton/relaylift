@@ -88,6 +88,9 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantList carDoors READ carDoors NOTIFY frame)
     Q_PROPERTY(QVariantList carLanterns READ carLanterns NOTIFY frame)
     Q_PROPERTY(QVariantList carIndicators READ carIndicators NOTIFY frame)
+    // The drum floor controller's brushes, a pair for each floor: {up, down}.
+    Q_PROPERTY(QVariantList drumBrushes READ drumBrushes NOTIFY frame)
+    Q_PROPERTY(double stopLead READ stopLead NOTIFY frame)
     Q_PROPERTY(QVariantList carDirections READ carDirections NOTIFY frame)
     Q_PROPERTY(QVariantList carPassengers READ carPassengers NOTIFY frame)
     Q_PROPERTY(QVariantList waiting READ waiting NOTIFY frame)
@@ -173,6 +176,8 @@ public:
     QVariantList carDoors() const;
     QVariantList carLanterns() const;
     QVariantList carIndicators() const;
+    QVariantList drumBrushes() const;
+    double stopLead() const { return car().stopLead(); }
     QVariantList carDirections() const;
     QVariantList carPassengers() const;
     QVariantList waiting() const;

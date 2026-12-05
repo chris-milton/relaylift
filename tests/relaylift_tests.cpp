@@ -183,7 +183,7 @@ private slots:
     // On every machine the car runs to a car call, stops at the sill (as
     // closely as that machine could), opens its doors and cancels the call.
     void carCallRunsAndStops() {
-        for (int profile : {0, 1, 2, 3}) {
+        for (int profile : {0, 1, 2, 3, 4}) {
             for (int target : {1, 2, 5}) {
                 Group g;
                 g.configure(profile, 1);
@@ -191,7 +191,7 @@ private slots:
                 e.registerCarCall(target);
                 QVERIFY(runUntil(g, [&] { return e.door() >= 1; }, 60));
                 const double error = e.position() - target * g.profile().floorHeight;
-                QVERIFY2(std::abs(error) < (profile == 2 ? 0.03 : 0.010), qPrintable(QString::number(error)));
+                QVERIFY2(std::abs(error) < (profile == 2 ? 0.03 : profile == 3 ? 0.25 : 0.010), qPrintable(QString::number(error)));
                 QVERIFY(!e.carCall(target));
                 QVERIFY(!e.picked(Elevator::U));
                 QVERIFY(!e.picked(Elevator::BK));
@@ -200,7 +200,7 @@ private slots:
     }
 
     void downRunStopsToo() {
-        for (int profile : {0, 1, 2, 3}) {
+        for (int profile : {0, 1, 2, 3, 4}) {
             Group g;
             g.configure(profile, 1);
             Elevator &e = g.car(0);
@@ -209,7 +209,7 @@ private slots:
             QVERIFY(runUntil(g, [&] { return e.door() <= 0; }, 30));
             e.registerCarCall(1);
             QVERIFY(runUntil(g, [&] { return e.door() >= 1; }, 60));
-            QVERIFY(std::abs(e.position() - g.profile().floorHeight) < (profile == 2 ? 0.03 : 0.010));
+            QVERIFY(std::abs(e.position() - g.profile().floorHeight) < (profile == 2 ? 0.03 : profile == 3 ? 0.25 : 0.010));
         }
     }
 
@@ -301,9 +301,35 @@ private slots:
 
     // Every machine stops level at its sill over the speeds it can be
     // adjusted to, light or loaded, up and down.
+    // The drum floor controller: a call lets its floor's brush down, the car
+    // runs at full speed past floors whose brushes are up, drops straight on
+    // its brake at the notch, and the brush lifts once the call is answered.
+    void drumBrushesStopTheCar() {
+        Group g;
+        g.configure(3, 1);
+        QCOMPARE(g.profile().id, std::string("otis1910"));
+        Elevator &e = g.car(0);
+        const double H = g.profile().floorHeight;
+        QVERIFY(!e.brushDown(3, 1));
+        e.registerCarCall(3);
+        QVERIFY(e.brushDown(3, 1) || (runUntil(g, [&] { return e.brushDown(3, 1); }, 1)));
+        double slowest = 10;
+        QVERIFY(runUntil(g, [&] {
+            const double p = e.position();
+            if (p > 1.2 * H && p < 2.5 * H)
+                slowest = std::min(slowest, std::abs(e.speed()));
+            return e.door() >= 1;
+        }, 60));
+        QCOMPARE(e.nearestFloor(), 3);
+        QVERIFY(std::abs(e.position() - 3 * H) < e.atFloorTolerance());
+        // No slowdown anywhere on the way: full speed past floors 2 and 3.
+        QVERIFY2(slowest > 0.9 * e.ratedSpeed(), qPrintable(QString::number(slowest)));
+        QVERIFY(!e.brushDown(3, 1));
+    }
+
     void stopsLevelAtEverySpeed() {
         QStringList bad;
-        for (int profile = 0; profile < 4; ++profile) {
+        for (int profile = 0; profile < 5; ++profile) {
             const Profile &p = profiles()[profile];
             for (double v : {p.minSpeed, p.contractSpeed, p.maxSpeed}) {
                 for (double share : {0.0, 0.5, 1.0}) {
@@ -320,7 +346,7 @@ private slots:
                         }
                         // As the doors open, before any relevel.
                         const double error = e.position() - target * p.floorHeight;
-                        const double allowed = profile == 2 ? 0.036 : 0.010;
+                        const double allowed = profile == 2 ? 0.036 : profile == 3 ? 0.25 : 0.010;
                         if (std::abs(error) > allowed || e.nearestFloor() != target)
                             bad << QString("%1 %2 m/s load %3 floor %4: %5 mm").arg(QString::fromStdString(p.id)).arg(v).arg(share).arg(target + 1).arg(error * 1000, 0, 'f', 1);
                         runUntil(g, [&] { return e.door() <= 0; }, 30);
@@ -336,7 +362,7 @@ private slots:
     // for its direction was registered before it reached that floor's
     // slowdown point, and no call waits forever.
     void neverMissesACall() {
-        for (int profile = 0; profile < 4; ++profile) {
+        for (int profile = 0; profile < 5; ++profile) {
             for (int cars = 1; cars <= 2; ++cars) {
                 Group g;
                 g.configure(profile, cars);
@@ -540,7 +566,7 @@ private slots:
     // the cars still answer every floor and stop level at the terminals, and
     // another machine comes with its own floors.
     void floorCountIsAdjustable() {
-        for (int profile : {0, 1, 2, 3}) {
+        for (int profile : {0, 1, 2, 3, 4}) {
             for (int floors : {MinFloors, 3, MaxFloors}) {
                 Group g;
                 g.configure(profile, 1);
@@ -548,11 +574,11 @@ private slots:
                 QCOMPARE(g.profile().floors, floors);
                 Elevator &e = g.car(0);
                 e.registerCarCall(floors - 1);
-                QVERIFY(runUntil(g, [&] { return e.door() >= 1; }, 90));
+                QVERIFY(runUntil(g, [&] { return e.door() >= 1; }, 200));
                 QCOMPARE(e.nearestFloor(), floors - 1);
-                QVERIFY(std::abs(e.position() - (floors - 1) * g.profile().floorHeight) < (profile == 2 ? 0.036 : 0.010));
+                QVERIFY(std::abs(e.position() - (floors - 1) * g.profile().floorHeight) < (profile == 2 ? 0.036 : profile == 3 ? 0.25 : 0.010));
                 g.registerHallCall(0, 1);
-                QVERIFY(runUntil(g, [&] { return !g.hallUp(0) && e.nearestFloor() == 0 && e.door() >= 1; }, 120));
+                QVERIFY(runUntil(g, [&] { return !g.hallUp(0) && e.nearestFloor() == 0 && e.door() >= 1; }, 200));
             }
         }
         Group g;
@@ -572,7 +598,7 @@ private slots:
     // steps through the floors one at a time, however fast the car runs,
     // however far the advancer leads, and on inspection.
     void indicatorNeverSkipsFloors() {
-        for (int profile : {0, 1, 2, 3}) {
+        for (int profile : {0, 1, 2, 3, 4}) {
             Group g;
             g.configure(profile, 2);
             g.setFloors(MaxFloors);
@@ -612,7 +638,7 @@ private slots:
     // floor notches it on one floor; a call there sets up the stop instead.
     void chainSelectorNotchesFloorByFloor() {
         Group g;
-        g.configure(3, 1);
+        g.configure(4, 1);
         Elevator &e = g.car(0);
         const double H = g.profile().floorHeight;
         const int top = g.profile().floors - 1;
@@ -657,7 +683,7 @@ private slots:
     // doors are open or closing; it runs out only once the doors are closed
     // and locked and the car is ready to run.
     void advancerWaitsForTheDoors() {
-        for (int profile : {0, 3}) {
+        for (int profile : {0, 4}) {
             Group g;
             g.configure(profile, 2);
             g.setPassengers(true);
@@ -681,7 +707,7 @@ private slots:
     }
 
     void overloadedCarAlwaysTries() {
-        for (int profile : {0, 1, 2, 3}) {
+        for (int profile : {0, 1, 2, 3, 4}) {
             for (double over : {2.0, 2.5}) {
                 Group g;
                 g.configure(profile, 1);
@@ -796,7 +822,7 @@ private slots:
     // On inspection the car buttons are dead, the doors stay shut, and the
     // car moves at inspection speed only while a button is held.
     void inspectionRunsOnlyWhileHeld() {
-        for (int profile = 0; profile < 4; ++profile) {
+        for (int profile = 0; profile < 5; ++profile) {
             Group g;
             g.configure(profile, 1);
             Elevator &e = g.car(0);
@@ -1248,6 +1274,9 @@ private slots:
         QTest::keyClick(window, Qt::Key_M);
         QCOMPARE(backend.profileId(), QString("ac"));
         QTRY_VERIFY(item(window->contentItem(), "carTopSwitch"));
+        QTest::keyClick(window, Qt::Key_M);
+        QCOMPARE(backend.profileId(), QString("otis1910"));
+        QTRY_VERIFY(item(window->contentItem(), "drumDrive"));
         QTest::keyClick(window, Qt::Key_M);
         QCOMPARE(backend.profileId(), QString("westinghouse30"));
         QTRY_VERIFY(item(window->contentItem(), "upCarriage"));

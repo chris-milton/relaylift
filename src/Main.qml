@@ -30,6 +30,7 @@ ApplicationWindow {
     readonly property bool anyForced: backend.relayForced.some(f => f !== 0) || backend.groupForced.some(f => f !== 0)
     // Feet per minute, the way these machines were rated.
     readonly property real fpm: 196.85
+    readonly property bool acDrive: backend.driveKind === "ac" || backend.driveKind === "ac1"
     // The car station's buttons: up to ten floors in rows of five, then in
     // three rows as the building grows, narrower and lower to fit.
     readonly property int stationColumns: backend.floors <= 10 ? 5 : backend.floors <= 12 ? 6 : Math.ceil(backend.floors / 3)
@@ -53,6 +54,7 @@ ApplicationWindow {
         case "westinghouse": return qsTr("Westinghouse, 1960s")
         case "ac": return qsTr("Two-speed AC")
         case "westinghouse30": return qsTr("Westinghouse, 1930s")
+        case "otis1910": return qsTr("Otis, 1910s")
         }
         return id
     }
@@ -61,6 +63,7 @@ ApplicationWindow {
         case "otis": return qsTr("Tape-driven selector with a motor-driven advancer; Ward-Leonard drive with three accelerating contactors, notched back down by the selector; inductor leveling and releveling.")
         case "westinghouse": return qsTr("Selsyn-driven selector whose advance carriage is caught by a stop pawl, the closing gap shaping a smooth slowdown; regulated generator drive.")
         case "ac": return qsTr("No MG set: a two-speed AC motor, slowed and stopped by hoistway cams, with floor relays notched on by the cams. No releveling.")
+        case "otis1910": return qsTr("Drum floor controller: a chain from the hoisting drum turns a shaft of narrow drums, one for each floor; a call lets its floor's brush down, and the brush dropping into its drum's notch stops the car. Single-speed AC motor, no slowdown and no leveling.")
         case "westinghouse30": return qsTr("Chain-driven selector: two carriages on the ends of one chain, stepped a floor at a time by a selector motor whenever an inductor on the car top passes a plate in the hoistway; Ward-Leonard drive with three accelerating contactors; inductor leveling, no releveling.")
         }
         return ""
@@ -277,7 +280,7 @@ ApplicationWindow {
             }
 
             Panel {
-                title: backend.selectorKind === "cams" ? qsTr("Hoistway cams") : qsTr("Floor selector")
+                title: backend.selectorKind === "cams" ? qsTr("Hoistway cams") : backend.selectorKind === "drum" ? qsTr("Floor controller") : qsTr("Floor selector")
                 objectName: "selectorPanel"
                 Layout.preferredWidth: 240
                 Layout.fillHeight: true
@@ -298,6 +301,8 @@ ApplicationWindow {
                               ? qsTr("Tape-driven, to scale. The advancer runs ahead to the next floor the car can still stop at.")
                               : backend.selectorKind === "selsyn"
                                 ? qsTr("Driven by a selsyn. The advance carriage leads by a slowdown distance; a pawl catches it at the stopping floor.")
+                                : backend.selectorKind === "drum"
+                                  ? qsTr("Drums turned by chain from the hoisting drum; a call lets its brush down, and the brush stops the car at its drum's notch.")
                                 : backend.selectorKind === "chain"
                                   ? qsTr("Chain-driven, notched a floor at a time by car-top inductors passing the plates on the wall.")
                                   : qsTr("Cams on the hoistway wall work a car-top switch; floor relays remember the floor ahead.")
@@ -307,7 +312,8 @@ ApplicationWindow {
                         Layout.fillHeight: true
                         sourceComponent: backend.selectorKind === "tape" ? tapeSelector
                                          : backend.selectorKind === "selsyn" ? selsynSelector
-                                         : backend.selectorKind === "chain" ? chainSelector : camSelector
+                                         : backend.selectorKind === "chain" ? chainSelector
+                                         : backend.selectorKind === "drum" ? drumSelector : camSelector
                     }
                 }
             }
@@ -511,7 +517,8 @@ ApplicationWindow {
                     spacing: 12
 
                     Panel {
-                        title: backend.driveKind === "ac" ? qsTr("Two-speed AC drive") : qsTr("Motor-generator drive")
+                        title: backend.driveKind === "ac" ? qsTr("Two-speed AC drive")
+                               : backend.driveKind === "ac1" ? qsTr("Single-speed AC drive") : qsTr("Motor-generator drive")
                         Layout.fillWidth: true
                         Layout.preferredHeight: win.stationHeight
 
@@ -520,7 +527,7 @@ ApplicationWindow {
                             spacing: 10
 
                             DialMeter {
-                                visible: backend.driveKind !== "ac"
+                                visible: !win.acDrive
                                 label: qsTr("Generator")
                                 value: backend.generatorVoltage
                                 minimum: -1
@@ -528,10 +535,12 @@ ApplicationWindow {
                                 reading: qsTr("%1 V").arg(win.number(Math.round(backend.generatorVoltage * 240) || 0))
                             }
                             DialMeter {
-                                visible: backend.driveKind === "ac"
+                                visible: win.acDrive
+                                // The single-speed motor is across the line or off.
+                                readonly property bool across: backend.driveKind === "ac1" && win.picked("BK")
                                 label: qsTr("Winding")
-                                value: win.picked("F") ? 1 : win.picked("S") ? 0.25 : 0
-                                reading: win.picked("F") ? qsTr("fast") : win.picked("S") ? qsTr("slow") : qsTr("off")
+                                value: win.picked("F") || across ? 1 : win.picked("S") ? 0.25 : 0
+                                reading: across ? qsTr("on the line") : win.picked("F") ? qsTr("fast") : win.picked("S") ? qsTr("slow") : qsTr("off")
                             }
                             DialMeter {
                                 label: qsTr("Car")
@@ -556,7 +565,7 @@ ApplicationWindow {
                                     warn: backend.motorCurrent > 2
                                 }
                                 StatusLine {
-                                    visible: backend.driveKind !== "ac"
+                                    visible: !win.acDrive
                                     label: qsTr("MG set")
                                     value: qsTr("%1 rpm").arg(win.number(backend.mgSpeed * 1150))
                                     lit: backend.mgSpeed > 0.92
@@ -706,6 +715,8 @@ ApplicationWindow {
                                     delegate: Column {
                                         id: group
                                         required property var modelData
+                                        // The drum controller has no selector relays: no empty heading.
+                                        visible: backend.relays.some(relay => relay.group === modelData.key)
                                         spacing: 4
                                         Label {
                                             text: group.modelData.title
@@ -957,6 +968,7 @@ ApplicationWindow {
     Component { id: selsynSelector; SelsynSelector {} }
     Component { id: camSelector; CamSelector {} }
     Component { id: chainSelector; ChainSelector {} }
+    Component { id: drumSelector; DrumSelector {} }
 
     Popup {
         id: help

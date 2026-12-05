@@ -64,6 +64,7 @@ QString Backend::driveKind() const {
     case DriveKind::WardLeonard: return "wardleonard";
     case DriveKind::Pattern: return "pattern";
     case DriveKind::AcTwoSpeed: return "ac";
+    case DriveKind::AcSingleSpeed: return "ac1";
     }
     return "";
 }
@@ -74,6 +75,7 @@ QString Backend::selectorKind() const {
     case SelectorKind::SelsynPawl: return "selsyn";
     case SelectorKind::HoistwayCams: return "cams";
     case SelectorKind::ChainNotching: return "chain";
+    case SelectorKind::DrumController: return "drum";
     }
     return "";
 }
@@ -110,6 +112,13 @@ QVariantList Backend::carIndicators() const {
     QVariantList list;
     for (int c = 0; c < m_group.carCount(); ++c)
         list.append(m_group.car(c).indicatorFloor());
+    return list;
+}
+
+QVariantList Backend::drumBrushes() const {
+    QVariantList list;
+    for (int f = 0; f < floors(); ++f)
+        list.append(QVariantMap{{"up", car().brushDown(f, 1)}, {"down", car().brushDown(f, -1)}});
     return list;
 }
 
