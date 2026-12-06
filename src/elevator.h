@@ -330,6 +330,7 @@ private:
     int m_seekFloor = -1;     // a correction run to a floor, after standing off one
     double m_offFloor = 0;
     int m_arrival = 0;        // the way the car came in to this stop
+    int m_landingFloor = -1;  // the floor a stop was made for, until the car is level there
     double m_speedRated = 0;
     double m_nextSpeed = 0;
     Ride m_ride{};

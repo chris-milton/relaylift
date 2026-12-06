@@ -392,6 +392,37 @@ private slots:
         }
     }
 
+    // A car that runs past its floor while leveling (here a hard
+    // deceleration on worn gear, with a worn brake) stops, comes back, and
+    // opens there, rather than carrying on to the next call.
+    void overshootReturnsToItsFloor() {
+        for (int from : {0, 7}) {
+            Group g;
+            g.configure(0, 1);
+            g.setRide({MaxRate, MaxRate, MaxJerk});
+            Elevator &e = g.car(0);
+            const double H = g.profile().floorHeight;
+            if (from) {
+                e.registerCarCall(from);
+                QVERIFY(runUntil(g, [&] { return e.door() >= 1; }, 120));
+                QVERIFY(runUntil(g, [&] { return e.door() <= 0; }, 30));
+                e.setExtraLoad(g.profile().capacity);
+            }
+            e.setBrakeWear(1);
+            e.setWear(1);
+            const int dir = from ? -1 : 1;
+            e.registerCarCall(3);
+            e.registerCarCall(from ? 0 : 7);
+            double past = 0;
+            QVERIFY(runUntil(g, [&] { past = std::max(past, dir * (e.position() - 3 * H)); return e.door() >= 1; }, 120));
+            QVERIFY2(past > 0.1, qPrintable(QString("only %1 m past").arg(past)));
+            QCOMPARE(e.nearestFloor(), 3);
+            QVERIFY(std::abs(e.position() - 3 * H) < e.atFloorTolerance());
+            QVERIFY(!e.carCall(3));
+            QVERIFY(e.carCall(from ? 0 : 7));
+        }
+    }
+
     // Every machine stops level, and never trips anything, with its
     // acceleration, deceleration and jerk anywhere in their ranges, on short
     // runs and long ones, up and down.

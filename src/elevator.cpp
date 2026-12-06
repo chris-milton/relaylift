@@ -290,6 +290,7 @@ void Elevator::pressDoorClose() {
 
 void Elevator::setInspection(bool on) {
     m_inspection = on;
+    m_landingFloor = -1;
     m_inspectionRun = 0;
     if (on) {
         // Taken off automatic operation: its car calls are dropped, it stops
@@ -547,7 +548,7 @@ bool Elevator::quiescent() const {
     // moving; so does the gear's backlash, still being taken up.
     if ((m_ropeWear > 0.7 || m_wear > 0.7) && std::abs(unbalance()) > 0.15)
         return false;
-    if (m_settle != 0 || m_lockWait > 0 || (m_brakeWear > 0.2 && std::abs(gravityForce()) > 0))
+    if (m_settle != 0 || m_lockWait > 0 || m_landingFloor >= 0 || (m_brakeWear > 0.2 && std::abs(gravityForce()) > 0))
         return false;
     if (m_bank.moving())
         return false;
@@ -972,6 +973,7 @@ void Elevator::answerAtFloor() {
     const double tolerance = atFloorTolerance();
     if (std::abs(position() - floor * m_profile.floorHeight) > tolerance || picked(INS) || m_fusesBlown)
         return;
+    m_landingFloor = -1;
     if (m_homeCall && floor == 0)
         m_homeCall = false;
     if (floor == m_seekFloor) {
@@ -1094,6 +1096,7 @@ void Elevator::evaluateCoils(double dt) {
         m_engaged = false;
         m_relevelRun = false;
         m_wasRunning = false;
+        m_landingFloor = -1;
         return;
     }
 
@@ -1150,6 +1153,12 @@ void Elevator::evaluateCoils(double dt) {
     } else if ((m_landing || m_door > 0 || m_openRequest) && m_lantern != 0) {
         coil(UP, m_lantern > 0 && !picked(DP));
         coil(DP, m_lantern < 0 && !picked(UP));
+    } else if (m_landingFloor >= 0) {
+        // A car that ran past the floor it was stopping for goes back to it
+        // before anything else, whatever calls lie ahead.
+        const double back = m_landingFloor * H - position;
+        coil(UP, back > tolerance && !picked(DP));
+        coil(DP, back < -tolerance && !picked(UP));
     } else {
         const bool above = callsBeyond(position, 1);
         const bool below = callsBeyond(position, -1);
@@ -1200,7 +1209,10 @@ void Elevator::evaluateCoils(double dt) {
         // at, its brushes reading that floor bar's calls, and steps on when
         // the car passes that floor's slowdown point with no reason to stop.
         if (!run) {
-            if (stopped && dir == 0) {
+            if (stopped && dir == 0 && m_landingFloor >= 0 && !inspecting) {
+                // Run past its floor, the car is still bound for it.
+                m_advancer = m_landingFloor;
+            } else if (stopped && dir == 0) {
                 const bool ready = picked(GS) && picked(DL) && !m_openRequest;
                 m_advancer = preferred != 0 && ready && !inspecting ? nextFloor(position, preferred) : floor;
             } else if (inspecting) {
@@ -1295,8 +1307,9 @@ void Elevator::evaluateCoils(double dt) {
         const bool settled = !run && !inspecting && std::abs(floorError) < p.levelingZone && picked(SAF)
                              && !m_landing && (stopped || releveling || m_brakeSlip > 0)
                              // Doors shut with a direction chosen, the run itself takes the car,
-                             // unless the doors are waiting to open here.
-                             && !(m_door <= 0 && (picked(UP) || picked(DP)) && !m_openRequest);
+                             // unless the doors are waiting to open here, or the car ran past
+                             // the floor it was stopping for and is coming back to it.
+                             && !(m_door <= 0 && (picked(UP) || picked(DP)) && !m_openRequest && m_landingFloor < 0);
         coil(RL, settled && std::abs(floorError) > (releveling ? DeadZone : RelevelThreshold));
     }
 
@@ -1322,7 +1335,12 @@ void Elevator::evaluateCoils(double dt) {
     if (stopNow && !m_landing) {
         m_landing = true;
         m_arrival = dir;
+        m_landingFloor = m_advancer;
     }
+    // Run past that floor but still in its leveling zone, the car is brought
+    // back by releveling rather than a run.
+    const bool relevelsBack = m_landingFloor >= 0 && has(RL)
+                              && std::abs(m_landingFloor * H - position) < p.levelingZone;
     if (run && !m_landing)
         m_arrival = 0;
     auto direction = [&](Role relay, Role preference, Role leveling, Role other, int way) {
@@ -1338,7 +1356,7 @@ void Elevator::evaluateCoils(double dt) {
         }
         const bool relevel = releveling && picked(leveling) && picked(SAF) && ready && !picked(other);
         const bool start = picked(SAF) && ready && doorsProven && picked(preference) && !picked(other)
-                           && !m_openRequest && !m_landing && stopped && !releveling;
+                           && !m_openRequest && !m_landing && stopped && !releveling && !relevelsBack;
         return relevel || start;
     };
     const bool upCoil = direction(U, UP, LU, D, 1);
