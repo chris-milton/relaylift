@@ -9,7 +9,7 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 DBus Multimedia Test)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 Multimedia Test)
 
 # Everything but main.cpp, shared by the app and the tests, so each source
 # compiles once and a new file in src/ needs no line here.
@@ -18,11 +18,21 @@ list(REMOVE_ITEM relaylift_sources ${CMAKE_SOURCE_DIR}/src/main.cpp)
 add_library(relaylift_core STATIC ${relaylift_sources})
 target_include_directories(relaylift_core PUBLIC src)
 target_link_libraries(relaylift_core PUBLIC
-  Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::DBus Qt6::Multimedia)
+  Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Multimedia)
 target_compile_options(relaylift_core PUBLIC -Wall -Wextra)
 
 add_executable(relaylift src/main.cpp src/resources.qrc)
 target_link_libraries(relaylift PRIVATE relaylift_core)
+
+# The Windows build (bin/windows) is a windowed app, with no console behind
+# it, and carries its icon, rendered from the SVG, as a resource.
+if(WIN32)
+  set_target_properties(relaylift PROPERTIES WIN32_EXECUTABLE ON)
+  if(RELAYLIFT_ICON)
+    file(WRITE ${CMAKE_BINARY_DIR}/relaylift.rc "IDI_ICON1 ICON \"${RELAYLIFT_ICON}\"\n")
+    target_sources(relaylift PRIVATE ${CMAKE_BINARY_DIR}/relaylift.rc)
+  endif()
+endif()
 
 # The tests load the real Main.qml, so they carry the resources too.
 enable_testing()

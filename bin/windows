@@ -1,0 +1,15 @@
+#!/bin/bash
+# Builds Relay Lift for Windows, cross-compiled in a Fedora container, as a
+# portable folder zipped into dist/. Needs podman (or docker).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+engine=$(command -v podman || command -v docker || true)
+if [ -z "$engine" ]; then
+    echo "bin/windows needs podman or docker" >&2
+    exit 1
+fi
+
+"$engine" build -q -t relaylift-windows -f packaging/windows/Containerfile packaging/windows >/dev/null
+mkdir -p dist
+"$engine" run --rm -v "$PWD":/src:ro,Z -v "$PWD/dist":/out:Z relaylift-windows bash /src/packaging/windows/build.sh

@@ -1,0 +1,11 @@
+# A Fedora image that cross-compiles Relay Lift for Windows: Fedora ships Qt 6
+# built with MinGW, so nothing needs a Windows machine. Built and used by
+# bin/windows.
+FROM registry.fedoraproject.org/fedora:45
+
+RUN dnf -y install --setopt=install_weak_deps=False \
+        cmake ninja-build python3 zip ImageMagick librsvg2-tools \
+        mingw64-gcc-c++ mingw64-qt6-qtbase mingw64-qt6-qtdeclarative \
+        mingw64-qt6-qtmultimedia mingw64-qt6-qtsvg mingw64-qt6-qtimageformats \
+        qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtshadertools-devel \
+    && dnf clean all
