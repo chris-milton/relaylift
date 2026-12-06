@@ -18,7 +18,7 @@ Pick one with `M` or the Machine list.
 - **Two-speed AC.** Built for 6 floors, 50–200 ft/min (150 as built), a two-speed induction motor with no MG set.
   - **Selector.** There is no selector machine. Cams in the hoistway work a car-top switch, and a row of floor relays (1FL…) remembers which floor the car is bound for.
   - **Stopping.** The slowdown cam transfers the motor from its fast winding (F) to its slow one (S), and the stop cam sets the brake.
-  - **No releveling.** Where the car stops depends on its load and direction, within a few centimetres.
+  - **No releveling.** Where the car stops depends on its load and direction, within a few inches.
 
 The `−` and `+` beside the Hoistway title (`PgDn` and `PgUp`) build the shaft for 2 to 20 floors; each machine starts with the floors it was built for. The rated speed slider (`.` and `,`) changes the machine's contract speed; slowdown distances, the speed pattern and the governor's tripping speed follow it, and a new speed takes effect once the car is standing.
 
@@ -104,7 +104,7 @@ Distances, speeds and timings are representative, not taken from one installatio
 | `S` | Car stop switch |
 | `I` | Inspection switch on the car top |
 | `↑` / `↓` (held) | Run up or down on inspection |
-| `+` / `−` | More or less freight, 100 kg |
+| `+` / `−` | More or less freight, 200 lb |
 | `W` / `Shift+W` | More or less rope wear |
 | `L` / `Shift+L` | More or less brake wear |
 | `Y` / `Shift+Y` | More or less wear and tear |

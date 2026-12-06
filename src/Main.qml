@@ -35,6 +35,8 @@ ApplicationWindow {
     // Feet per minute, the way these machines were rated.
     readonly property real fpm: 196.85
     readonly property real feet: 3.28084
+    readonly property real inches: 39.3701
+    readonly property real pounds: 2.20462
     readonly property bool acDrive: backend.driveKind === "ac"
     // The car station's buttons: up to ten floors in rows of five, then in
     // three rows as the building grows, narrower and lower to fit.
@@ -155,9 +157,9 @@ ApplicationWindow {
     Shortcut { sequence: "M"; onActivated: backend.setProfile((backend.profileIndex + 1) % backend.profiles.length) }
     Shortcut { sequence: "G"; onActivated: backend.setCarCount(backend.carCount === 1 ? 2 : 1) }
     Shortcut { sequence: "Tab"; enabled: backend.carCount > 1; onActivated: backend.selectCar(1 - backend.selectedCar) }
-    Shortcut { sequence: "="; onActivated: backend.setExtraLoad(backend.extraLoad + 100) }
-    Shortcut { sequence: "+"; onActivated: backend.setExtraLoad(backend.extraLoad + 100) }
-    Shortcut { sequence: "-"; onActivated: backend.setExtraLoad(backend.extraLoad - 100) }
+    Shortcut { sequence: "="; onActivated: backend.setExtraLoad(backend.extraLoad + 200 / win.pounds) }
+    Shortcut { sequence: "+"; onActivated: backend.setExtraLoad(backend.extraLoad + 200 / win.pounds) }
+    Shortcut { sequence: "-"; onActivated: backend.setExtraLoad(backend.extraLoad - 200 / win.pounds) }
     Shortcut { sequence: "W"; onActivated: backend.setRopeWear(backend.ropeWear + 0.1) }
     Shortcut { sequence: "Shift+W"; onActivated: backend.setRopeWear(backend.ropeWear - 0.1) }
     Shortcut { sequence: "L"; onActivated: backend.setBrakeWear(backend.brakeWear + 0.1) }
@@ -450,8 +452,8 @@ ApplicationWindow {
                                     objectName: "loadSlider"
                                     label: qsTr("Freight")
                                     to: backend.capacity * 2.5
-                                    stepSize: 25
-                                    reading: qsTr("%1 kg").arg(win.number(value))
+                                    stepSize: 50 / win.pounds
+                                    reading: qsTr("%1 lb").arg(win.number(value * win.pounds))
                                     onMoved: backend.setExtraLoad(value)
                                 }
                                 SliderLine {
@@ -486,7 +488,7 @@ ApplicationWindow {
                                     spacing: 10
                                     Label {
                                         objectName: "loadReading"
-                                        text: qsTr("%1 of %2 kg").arg(win.number(backend.load)).arg(win.number(backend.capacity))
+                                        text: qsTr("%1 of %2 lb").arg(win.number(backend.load * win.pounds)).arg(win.number(Math.round(backend.capacity * win.pounds / 50) * 50))
                                         font.pixelSize: 12
                                         color: backend.load > backend.capacity ? theme.colors.red : theme.foreground
                                     }
@@ -496,7 +498,7 @@ ApplicationWindow {
                                         color: theme.colors.muted
                                     }
                                     Label {
-                                        text: qsTr("stretch %1 mm").arg(win.number(backend.stretch * 1000))
+                                        text: qsTr("stretch %1 in").arg(win.number(backend.stretch * win.inches, 2))
                                         font.pixelSize: 12
                                         color: theme.colors.muted
                                     }
@@ -820,7 +822,7 @@ ApplicationWindow {
                     { keys: "S", action: qsTr("Car stop switch") },
                     { keys: "I", action: qsTr("Inspection switch on the car top") },
                     { keys: "↑  ↓", action: qsTr("Hold to run on inspection") },
-                    { keys: "+  −", action: qsTr("More or less freight, 100 kg") },
+                    { keys: "+  −", action: qsTr("More or less freight, 200 lb") },
                     { keys: "W  Shift+W", action: qsTr("More or less rope wear") },
                     { keys: "L  Shift+L", action: qsTr("More or less brake wear") },
                     { keys: "Y  Shift+Y", action: qsTr("More or less wear and tear") },
@@ -988,7 +990,7 @@ ApplicationWindow {
                             readonly property real error: controls.car.sillError * 1000
                             // Only means something near a landing.
                             value: Math.abs(error) > 300 || Math.abs(controls.car.speed) > 0.05 ? "–"
-                                   : qsTr("%1 mm").arg((error >= 0 ? "+" : "") + win.number(error))
+                                   : qsTr("%1 in").arg((error >= 0 ? "+" : "") + win.number(error * win.inches / 1000, 2))
                             lit: Math.abs(error) < 7
                         }
                         StatusLine {

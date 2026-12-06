@@ -1727,8 +1727,9 @@ private slots:
 
         // Freight from the keyboard moves the slider and the reading.
         QTest::keyClick(window, Qt::Key_Equal);
-        QCOMPARE(backend.extraLoad(), 100.0);
-        QTRY_COMPARE(item(window->contentItem(), "loadSlider")->property("value").toDouble(), 100.0);
+        // 200 lb a press.
+        QVERIFY(std::abs(backend.extraLoad() - 200 / 2.20462) < 1e-6);
+        QTRY_VERIFY(std::abs(item(window->contentItem(), "loadSlider")->property("value").toDouble() - backend.extraLoad()) < 1e-6);
 
         // Each machine loads its own selector without a warning; the
         // Westinghouse has ten floors, so 0 is a car call to the tenth.
