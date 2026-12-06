@@ -1021,6 +1021,39 @@ private slots:
         QVERIFY2(stops[0] - stops[1] > 0.02, qPrintable(QString("%1 %2").arg(stops[0]).arg(stops[1])));
     }
 
+    // A worn two-speed car settles a few centimetres past a terminal landing
+    // as its backlash is taken up (an empty car above the top, a full one
+    // below the bottom), still level enough to open there. Called away, it
+    // leaves: the cams must not take the landing it stands at for the next
+    // stop, and stop it before the brake lifts, over and over.
+    void acLeavesATerminalItSettledPast() {
+        for (const bool top : {true, false}) {
+            Group g;
+            g.configure(2, 1);
+            g.setRatedSpeed(g.profile().maxSpeed);
+            Elevator &e = g.car(0);
+            const double H = g.profile().floorHeight;
+            const int last = g.profile().floors - 1;
+            const int terminal = top ? last : 0;
+            e.setWear(0.6);
+            e.setExtraLoad(top ? 0 : 1100);
+            e.registerCarCall(top ? last : 2);
+            QVERIFY(runUntil(g, [&] { return e.door() >= 1; }, 60));
+            if (!top) {
+                QVERIFY(runUntil(g, [&] { return e.door() <= 0; }, 30));
+                e.registerCarCall(0);
+                QVERIFY(runUntil(g, [&] { return e.door() >= 1; }, 60));
+            }
+            QVERIFY(runUntil(g, [&] { return e.door() <= 0 && std::abs(e.speed()) < 1e-6; }, 30));
+            g.advance(2);
+            const double past = (top ? 1 : -1) * (e.position() - terminal * H);
+            QVERIFY2(past > 0.02 && past < e.atFloorTolerance(), qPrintable(QString("%1 m past").arg(past)));
+            e.registerCarCall(top ? 1 : last - 1);
+            QVERIFY2(runUntil(g, [&] { return std::abs(e.position() - terminal * H) > H; }, 20),
+                     qPrintable(QString("still at %1 m").arg(e.position())));
+        }
+    }
+
     // A heavy car lifts slower on a Ward-Leonard drive, a light one faster.
     void loadChangesTheSpeed() {
         double top[2];

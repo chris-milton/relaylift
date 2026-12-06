@@ -1333,7 +1333,12 @@ void Elevator::evaluateCoils(double dt) {
             if (((stopped && dir == 0) || inspecting) && m_advancer != floor
                 && m_bank.picked(m_floorRelay[m_advancer]))
                 m_advancer += m_advancer < floor ? 1 : -1;
-        } else if (!picked(SD) && dir * (m_advancer * H - position) <= 0.02) {
+        } else if (!picked(SD) && dir * (m_advancer * H - position) <= tolerance) {
+            // Leaving a floor it stood level at, settled a little past it
+            // the way it is going (as the backlash leaves an empty car above
+            // the top landing), that floor is not still ahead: else at a
+            // terminal the cams would stop the car before its brake lifts,
+            // over and over.
             m_advancer = nextFloor(position, dir);
         }
         bool slow = false;
