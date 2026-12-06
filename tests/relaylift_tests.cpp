@@ -423,6 +423,80 @@ private slots:
         }
     }
 
+    // With two cars, a hall call brings one car, not both: a car passing
+    // a call stops for it only if the other car isn't already stopping
+    // there for it, and a car the call is taken from drops it. Over twenty
+    // minutes of random hall calls, hardly a stop is made for a call the
+    // other car has just answered (the odd one is a car whose plans changed
+    // after it set off).
+    void twoCarsDontAnswerTheSameCall() {
+        for (int profile : {0, 1, 2}) {
+            std::mt19937 random(5);
+            auto between = [&](double a, double b) { return std::uniform_real_distribution<double>(a, b)(random); };
+            Group g;
+            g.configure(profile, 2);
+            g.setPassengers(false);
+            const double H = g.profile().floorHeight;
+            const int floors = g.profile().floors;
+            double nextCall = 0, lastAnswer[MaxFloors];
+            int answerer[MaxFloors];
+            std::fill(lastAnswer, lastAnswer + MaxFloors, -100);
+            std::fill(answerer, answerer + MaxFloors, -1);
+            bool hall[MaxFloors][2] = {};
+            int lastDir[2] = {0, 0}, landFloor[2] = {-1, -1};
+            bool home[2] = {}, opened[2] = {};
+            double landed[2] = {-1, -1};
+            int wasted = 0, stops = 0, answered = 0;
+            runUntil(g, [&] {
+                if (g.time() > nextCall) {
+                    nextCall = g.time() + between(3, 15);
+                    const int f = int(between(0, floors));
+                    g.registerHallCall(f, f == floors - 1 ? -1 : f == 0 ? 1 : (between(0, 1) < 0.5 ? 1 : -1));
+                }
+                for (int f = 0; f < floors; ++f)
+                    for (int k = 0; k < 2; ++k) {
+                        const bool now = g.hallCall(f, k == 0 ? 1 : -1);
+                        if (hall[f][k] && !now) {
+                            ++answered;
+                            lastAnswer[f] = g.time();
+                            for (int c = 0; c < 2; ++c)
+                                if (g.car(c).direction() == 0 && std::abs(g.car(c).position() - f * H) < 0.1)
+                                    answerer[f] = c;
+                        }
+                        hall[f][k] = now;
+                    }
+                for (int c = 0; c < 2; ++c) {
+                    Elevator &e = g.car(c);
+                    // A car going home to the lobby isn't answering anything.
+                    if (e.direction() != 0)
+                        home[c] = e.homeCall();
+                    if (lastDir[c] != 0 && e.direction() == 0 && home[c])
+                        home[c] = false;
+                    else if (lastDir[c] != 0 && e.direction() == 0 && std::abs(e.position() - e.nearestFloor() * H) < 0.1) {
+                        landed[c] = g.time();
+                        landFloor[c] = e.nearestFloor();
+                        opened[c] = false;
+                        ++stops;
+                    }
+                    lastDir[c] = e.direction();
+                    if (landed[c] >= 0 && e.door() > 0)
+                        opened[c] = true;
+                    if (landed[c] >= 0 && g.time() - landed[c] > 3) {
+                        const int f = landFloor[c];
+                        // Stopped, doors shut, at a floor the other car
+                        // answered a call at moments before or after.
+                        if (std::abs(lastAnswer[f] - landed[c]) < 15 && answerer[f] != c && !opened[c])
+                            ++wasted;
+                        landed[c] = -1;
+                    }
+                }
+                return false;
+            }, 1200);
+            QVERIFY2(answered > 60, qPrintable(QString("only %1 calls answered").arg(answered)));
+            QVERIFY2(wasted * 25 <= stops, qPrintable(QString("profile %1: %2 of %3 stops were for a call the other car took").arg(profile).arg(wasted).arg(stops)));
+        }
+    }
+
     // However the Otis is set up and worn (its speed, ride, load, brake,
     // gearing and ropes all at random), a car that comes to rest off a floor
     // where a car call waits answers it there before going anywhere else;
@@ -765,7 +839,8 @@ private slots:
     // Selective-collective operation under random traffic, on every machine,
     // with one car and two: a car never runs through a floor where a call
     // for its direction was registered before it reached that floor's
-    // slowdown point, and no call waits forever.
+    // slowdown point (unless the other car is stopping there for it), and
+    // no call waits forever.
     void neverMissesACall() {
         for (int profile = 0; profile < 3; ++profile) {
             for (int cars = 1; cars <= 2; ++cars) {
@@ -808,7 +883,8 @@ private slots:
                             const double sill = f * H;
                             if (d != 0 && std::abs(e.speed()) > 0.3 && (last[c] - sill) * (now - sill) < 0) {
                                 const bool car = (owed[c][f] & 1) && e.carCall(f);
-                                const bool hall = (owed[c][f] & 2) && g.hallCall(f, d);
+                                // A hall call the other car is stopping for is its.
+                                const bool hall = (owed[c][f] & 2) && g.hallCall(f, d) && !g.answeredByOther(c, f, d);
                                 if (car || hall)
                                     misses << QString("%1 car %2 ran %3 floor %4 at %5 s").arg(QString::fromStdString(p.id)).arg(c).arg(d > 0 ? "up through" : "down through").arg(f + 1).arg(g.time(), 0, 'f', 1);
                                 owed[c][f] = 0;

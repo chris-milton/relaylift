@@ -498,16 +498,56 @@ int Elevator::stopsAhead(int direction) const {
 
 // The selector's reason to stop the car at this floor: a car call, a hall
 // call for the way the car is going (whichever car the dispatcher gave it to:
-// the first car there takes it), a call the other way with nothing beyond it,
-// or the terminal landing.
+// the first car there takes it, unless the other car is already stopping
+// there for it), a call the other way with nothing beyond it, or the terminal
+// landing.
 bool Elevator::stopNeeded(int floor, int direction) const {
     if (floor <= 0 || floor >= m_profile.floors - 1)
         return true;
     if (m_bank.picked(m_carCall[floor]) || floor == m_seekFloor)
         return true;
-    if (m_group.hallCall(floor, direction))
+    if (m_group.hallCall(floor, direction) && !m_group.answeredByOther(m_index, floor, direction))
         return true;
     return !callsBeyond(floor * m_profile.floorHeight, direction);
+}
+
+bool Elevator::willAnswer(int floor, int direction) const {
+    if (!inService() || m_fusesBlown)
+        return false;
+    const double y = floor * m_profile.floorHeight;
+    const int dir = this->direction();
+    bool bound = false;
+    if (dir == 0) {
+        // Standing level at the floor, the car answers there at once.
+        bound = !m_relevelRun && std::abs(position() - y) <= atFloorTolerance();
+    } else if (normalRun()) {
+        if (m_landing)
+            bound = m_landingFloor == floor;
+        else if (m_advancer == floor) {
+            switch (m_profile.selector) {
+            case SelectorKind::TapeAdvancer:
+                bound = picked(ST);
+                break;
+            case SelectorKind::SelsynPawl:
+                // The pawl's lug has caught; or, for the car the call was
+                // given to, its pawl relay is in, waiting for the lug.
+                bound = m_engaged || (picked(dir > 0 ? UPL : DPL) && m_group.assigned(m_index, floor, direction));
+                break;
+            case SelectorKind::HoistwayCams:
+                bound = picked(SD);
+                break;
+            }
+        }
+    }
+    if (!bound)
+        return false;
+    // As answerAtFloor() will choose: the call for the way the car leaves,
+    // or the other way's with nothing beyond. A car still on its way claims
+    // only its own way's, or the call it was given to turn around for.
+    const int travel = dir != 0 ? dir : m_lantern != 0 ? m_lantern : preference();
+    if (travel == 0 || travel == direction)
+        return true;
+    return m_group.assigned(m_index, floor, direction) && !callsBeyond(y, travel);
 }
 
 bool Elevator::passedSlowdown(int floor, int direction) const {
@@ -999,11 +1039,12 @@ void Elevator::answerAtFloor() {
     if (travel != 0) {
         if (m_group.hallPending(floor, travel))
             hall = travel;
-        else if (m_group.hallPending(floor, -travel) && !callsBeyond(here, travel))
+        else if (m_group.hallPending(floor, -travel) && !callsBeyond(here, travel)
+                 && !m_group.answeredByOther(m_index, floor, -travel, true))
             hall = -travel;
-    } else if (m_group.hallPending(floor, 1)) {
+    } else if (m_group.hallPending(floor, 1) && !m_group.answeredByOther(m_index, floor, 1, true)) {
         hall = 1;
-    } else if (m_group.hallPending(floor, -1)) {
+    } else if (m_group.hallPending(floor, -1) && !m_group.answeredByOther(m_index, floor, -1, true)) {
         hall = -1;
     }
     if (hall != 0) {
@@ -1615,6 +1656,13 @@ bool Group::assigned(int car, int floor, int direction) const {
     return m_bank.picked(assignRelay(car, floor, direction));
 }
 
+bool Group::answeredByOther(int car, int floor, int direction, bool coming) const {
+    for (int c = 0; c < int(m_cars.size()); ++c)
+        if (c != car && (!coming || m_cars[c]->direction() != 0) && m_cars[c]->willAnswer(floor, direction))
+            return true;
+    return false;
+}
+
 // About how long, in seconds, this car would take to reach this hall call:
 // straight there if it is free or already on its way the right way, or by
 // way of the farthest call it must answer first if not; and a few seconds for
@@ -1640,9 +1688,15 @@ double Group::cost(int car, int floor, int direction) const {
 void Group::dispatch() {
     const Profile &p = profile();
     const bool timer = m_bank.picked(m_hallTimer);
+    // A call is held by a car already stopping for it, whoever it was given
+    // to: the first car there takes it, and the other drops it. The hall call
+    // timer frees every other call to be given again.
+    auto bound = [&](int c, int f, int direction) { return c >= 0 && m_cars[c]->willAnswer(f, direction); };
     if (timer && !m_timedOut)
-        for (auto &floor : m_given)
-            floor = {-1, -1};
+        for (int f = 0; f < MaxFloors; ++f)
+            for (int k = 0; k < 2; ++k)
+                if (f >= p.floors || !bound(m_given[f][k], f, k == 0 ? 1 : -1))
+                    m_given[f][k] = -1;
     m_timedOut = timer;
     auto inService = [&](int c) { return m_bank.picked(m_service[c]); };
     for (int f = 0; f < p.floors; ++f) {
@@ -1651,6 +1705,8 @@ void Group::dispatch() {
             int &given = m_given[f][k];
             if (!hallPending(f, direction)) {
                 given = -1;
+            } else if (!bound(given, f, direction) && (bound(0, f, direction) || bound(1, f, direction))) {
+                given = bound(0, f, direction) ? 0 : 1;
             } else if (given < 0 || !inService(given)) {
                 given = -1;
                 double best = 1e9;

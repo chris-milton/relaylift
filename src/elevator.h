@@ -293,6 +293,12 @@ private:
     bool callAt(int floor) const;
     bool callsBeyond(double position, int direction) const;
     bool stopNeeded(int floor, int direction) const;
+public:
+    // Whether this car is already bound to answer this hall call: its
+    // selector has caught the floor for a stop (or the car stands level
+    // there), and it will leave the call's way, or has nothing to go on to.
+    bool willAnswer(int floor, int direction) const;
+private:
     bool passedSlowdown(int floor, int direction) const;
     double staticStretch(double carPosition, double acceleration) const;
     double topPosition() const { return (m_profile.floors - 1) * m_profile.floorHeight; }
@@ -409,6 +415,9 @@ public:
     // Whether the dispatcher has given this hall call to this car, by its
     // assignment relay; a lone car takes every call.
     bool assigned(int car, int floor, int direction) const;
+    // Whether a car other than this one is already bound to answer this
+    // call; with coming, only a car still on its way to it.
+    bool answeredByOther(int car, int floor, int direction, bool coming = false) const;
     int assignRelay(int car, int floor, int direction) const;
     int serviceRelay(int car) const { return car < 2 ? m_service[car] : -1; }
     int parkRelay(int car) const { return car < 2 ? m_park[car] : -1; }
