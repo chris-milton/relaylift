@@ -415,12 +415,77 @@ private slots:
             e.registerCarCall(from ? 0 : 7);
             double past = 0;
             QVERIFY(runUntil(g, [&] { past = std::max(past, dir * (e.position() - 3 * H)); return e.door() >= 1; }, 120));
-            QVERIFY2(past > 0.1, qPrintable(QString("only %1 m past").arg(past)));
+            QVERIFY2(past > 2 * e.atFloorTolerance(), qPrintable(QString("only %1 m past").arg(past)));
             QCOMPARE(e.nearestFloor(), 3);
             QVERIFY(std::abs(e.position() - 3 * H) < e.atFloorTolerance());
             QVERIFY(!e.carCall(3));
             QVERIFY(e.carCall(from ? 0 : 7));
         }
+    }
+
+    // However the Otis is set up and worn (its speed, ride, load, brake,
+    // gearing and ropes all at random), a car that comes to rest off a floor
+    // where a car call waits answers it there before going anywhere else;
+    // and it never runs through a floor it owed a stop.
+    void otisNeverSkipsAFloorWhenMisleveled() {
+        std::mt19937 random(11);
+        auto between = [&](double a, double b) { return std::uniform_real_distribution<double>(a, b)(random); };
+        QStringList bad;
+        for (int trial = 0; trial < 30; ++trial) {
+            Group g;
+            g.configure(0, 1);
+            Elevator &e = g.car(0);
+            const double H = g.profile().floorHeight;
+            g.setRatedSpeed(between(g.profile().minSpeed, g.profile().maxSpeed));
+            g.setRide({between(MinRate, MaxRate), between(MinRate, MaxRate), between(MinJerk, MaxJerk)});
+            e.setExtraLoad(between(0, 1.1) * g.profile().capacity);
+            e.setBrakeWear(between(0, 1));
+            e.setWear(between(0, 1));
+            e.setRopeWear(between(0, 1));
+            g.setPassengers(trial % 2 == 1);
+            g.advance(2);
+            double last = e.position(), nextCall = 0;
+            int owed[8] = {}, lastDir = 0, restFloor = -1;
+            runUntil(g, [&] {
+                if (g.time() > nextCall) {
+                    nextCall = g.time() + between(2, 12);
+                    const int f = int(between(0, 8)), kind = int(between(0, 3));
+                    if (kind == 0)
+                        e.registerCarCall(f);
+                    else
+                        g.registerHallCall(f, kind == 1 ? (f < 7 ? 1 : -1) : (f > 0 ? -1 : 1));
+                }
+                const int d = e.direction();
+                if (d != lastDir)
+                    std::fill(owed, owed + 8, 0);
+                lastDir = d;
+                for (int f = 0; f < 8; ++f) {
+                    const double slowdown = f * H - d * e.slowdownDistance();
+                    if (d != 0 && e.normalRun() && (last - slowdown) * (e.position() - slowdown) <= 0 && last != e.position())
+                        owed[f] = (e.carCall(f) ? 1 : 0) | (g.hallCall(f, d) ? 2 : 0);
+                    const double sill = f * H;
+                    if (d != 0 && std::abs(e.speed()) > 0.3 && (last - sill) * (e.position() - sill) < 0) {
+                        if (((owed[f] & 1) && e.carCall(f)) || ((owed[f] & 2) && g.hallCall(f, d)))
+                            bad << QString("trial %1 ran through floor %2 at %3 s").arg(trial).arg(f).arg(g.time());
+                        owed[f] = 0;
+                    }
+                }
+                last = e.position();
+                if (d == 0 && std::abs(e.speed()) < 1e-3 && e.door() <= 0) {
+                    const int f = e.nearestFloor();
+                    const double off = std::abs(e.position() - f * H);
+                    if (off > e.atFloorTolerance() && off < 0.6 * H && e.carCall(f))
+                        restFloor = f;
+                }
+                if (restFloor >= 0 && e.door() >= 1) {
+                    if (e.nearestFloor() != restFloor && e.carCall(restFloor))
+                        bad << QString("trial %1 stood off floor %2, then opened at %3 at %4 s").arg(trial).arg(restFloor).arg(e.nearestFloor()).arg(g.time());
+                    restFloor = -1;
+                }
+                return !bad.isEmpty() || e.fusesBlown() || e.governorTripped() || e.overloadTripped() || g.time() > 400;
+            }, 500);
+        }
+        QVERIFY2(bad.isEmpty(), qPrintable(bad.join("; ")));
     }
 
     // Every machine stops level, and never trips anything, with its

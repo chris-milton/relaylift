@@ -189,13 +189,16 @@ double Elevator::slowdownDistance() const {
     const double v = m_speedRated;
     const double gentler = p.ride.deceleration / m_ride.deceleration;
     switch (p.drive) {
-    case DriveKind::WardLeonard:
-        // The field comes down in steps, each rounded by its time constant;
-        // averaged over the slowdown, a deceleration d wants about 0.76 v²/d,
-        // and a field slower than the machine was built with wants the
-        // distance it covers while the field catches up.
-        return std::max(0.76 * v * v / m_ride.deceleration + v * std::max(0.0, fieldTimeConstant() - 0.354),
-                        p.levelingZone + 0.3);
+    case DriveKind::WardLeonard: {
+        // The field comes down in steps, each rounded by its time constant,
+        // and the motor follows it a moment later: the car covers the
+        // distance those lags take at full speed, then brakes at about the
+        // deceleration set. The last step, to the crawl, comes halfway
+        // through, so that half must hold the lags' distance too: a soft
+        // field needs a long slowdown.
+        const double lag = v * (fieldTimeConstant() + 0.25);
+        return std::max({2.2 * lag, lag + 0.42 * v * v / m_ride.deceleration, p.levelingZone + 0.3});
+    }
     case DriveKind::Pattern: {
         // Where the slowdown curve reaches full speed, plus what the pattern
         // anticipates: the lag of the field and motor, and the time the
@@ -1117,6 +1120,16 @@ void Elevator::evaluateCoils(double dt) {
     // unless a dirty or bent lock contact fails to make.
     coil(DL, picked(GS) && !m_lockFault);
 
+    // Standing a little off a floor where a call is waiting (settled off it
+    // after the last stop, say), the car is bound for that floor before any
+    // other: it relevels, or makes a short run, and answers the call there.
+    {
+        const double reach = has(RL) ? p.levelingZone : 0.5;
+        if (!inspecting && dir == 0 && stopped && !run && m_landingFloor < 0 && m_door <= 0 && picked(SAF)
+            && std::abs(floorError) > tolerance && std::abs(floorError) < reach && callAt(floor))
+            m_landingFloor = floor;
+    }
+
     // Standing off a floor with nothing to do (after an emergency stop, or
     // inspection), the car makes a correction run to the nearest floor.
     if (!inspecting && dir == 0 && stopped && picked(SAF) && m_seekFloor < 0 && !m_homeCall && !anyCarCall()
@@ -1150,15 +1163,16 @@ void Elevator::evaluateCoils(double dt) {
     } else if (run) {
         coil(UP, picked(UP));
         coil(DP, picked(DP));
-    } else if ((m_landing || m_door > 0 || m_openRequest) && m_lantern != 0) {
-        coil(UP, m_lantern > 0 && !picked(DP));
-        coil(DP, m_lantern < 0 && !picked(UP));
-    } else if (m_landingFloor >= 0) {
-        // A car that ran past the floor it was stopping for goes back to it
-        // before anything else, whatever calls lie ahead.
+    } else if (m_landingFloor >= 0 && !(has(RL) && std::abs(m_landingFloor * H - position) < p.levelingZone)) {
+        // A car that ran past the floor it was stopping for, out of reach of
+        // releveling, makes a run back to it before anything else, whatever
+        // calls lie ahead. (Releveling needs no preference, and changes none.)
         const double back = m_landingFloor * H - position;
         coil(UP, back > tolerance && !picked(DP));
         coil(DP, back < -tolerance && !picked(UP));
+    } else if ((m_landing || m_door > 0 || m_openRequest || m_landingFloor >= 0) && m_lantern != 0) {
+        coil(UP, m_lantern > 0 && !picked(DP));
+        coil(DP, m_lantern < 0 && !picked(UP));
     } else {
         const bool above = callsBeyond(position, 1);
         const bool below = callsBeyond(position, -1);
@@ -1425,8 +1439,9 @@ void Elevator::evaluateCoils(double dt) {
     }
     coil(DT, m_door >= 1 && !m_openRequest && m_alighting == 0 && m_boarding == 0);
     coil(DC, (picked(DT) || picked(DC) || m_closeRequest) && m_door > 0 && !m_openRequest);
-    // The hall lantern goes out as the doors finish closing.
-    if (m_door <= 0 && !m_openRequest && !picked(DO) && !m_slowing && !m_landing)
+    // The hall lantern goes out as the doors finish closing; a car still
+    // coming back to the floor it stopped for keeps it lit.
+    if (m_door <= 0 && !m_openRequest && !picked(DO) && !m_slowing && !m_landing && m_landingFloor < 0)
         m_lantern = 0;
 }
 

@@ -237,6 +237,8 @@ public:
     double door() const { return m_door; }
     double carriage() const { return m_carriage; } // metres, the advance carriage
     int advancerFloor() const { return m_advancer; }
+    // The floor a stop was made for, until the car is level there; -1 when none.
+    int landingFloor() const { return m_landingFloor; }
     // The floor the car position indicator lights. It is wired through the
     // selector's moving carriage, so it steps from floor to floor as the
     // carriage passes each one and never skips.
