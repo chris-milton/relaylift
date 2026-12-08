@@ -38,6 +38,9 @@ ApplicationWindow {
     readonly property real inches: 39.3701
     readonly property real pounds: 2.20462
     readonly property bool acDrive: backend.driveKind === "ac"
+    // The all-relay car's panel holds half as many relays again: the
+    // smallest cards, so the sequence log keeps its room.
+    readonly property bool manyRelays: backend.selectorKind === "relay"
     // The car station's buttons: up to ten floors in rows of five, then in
     // three rows as the building grows, narrower and lower to fit.
     readonly property int stationColumns: backend.floors <= 10 ? 5 : backend.floors <= 12 ? 6 : Math.ceil(backend.floors / 3)
@@ -58,13 +61,42 @@ ApplicationWindow {
     // The top row's panels: the machine, load and wear, and the machine room.
     readonly property int topHeight: 262
 
-    function faultText(fault) {
+    // A breakdown as the machine room lists it: what has failed, how, in
+    // full, and the mechanic's remedy.
+    function faultLabel(fault) {
         switch (fault.kind) {
-        case "lock": return qsTr("door lock not making")
-        case "coil": return qsTr("%1 coil burnt out").arg(fault.relay)
-        case "brake": return qsTr("brake dragging")
+        case "lock": return qsTr("Door lock")
+        case "coil": return qsTr("%1 coil").arg(fault.relay)
+        case "brake": return qsTr("Brake")
+        case "stepper": return qsTr("Stepper")
+        }
+        return qsTr("Breakdown")
+    }
+    function faultValue(fault) {
+        switch (fault.kind) {
+        case "lock": return qsTr("not making")
+        case "coil": return qsTr("burnt out")
+        case "brake": return qsTr("dragging")
+        case "stepper": return fault.landings > 0 ? qsTr("%Ln landings high", "", fault.landings)
+                                                  : qsTr("%Ln landings low", "", -fault.landings)
+        }
+        return qsTr("none")
+    }
+    function faultHint(fault) {
+        switch (fault.kind) {
+        case "lock": return qsTr("A door lock contact isn't making: the car won't start, and the doors reopen now and then to wipe it.")
+        case "coil": return qsTr("The %1 coil has burnt out: energised, its armature stays out.").arg(fault.relay)
+        case "brake": return qsTr("The brake isn't lifting clear: it drags, and the motor heats.")
+        case "stepper": return qsTr("The stepper is out of step with the car, and the controller can't tell: the reset switch at the top or bottom landing puts it right, or the mechanic by hand.")
         }
         return ""
+    }
+    function faultAction(fault) {
+        switch (fault.kind) {
+        case "coil": return qsTr("Replace")
+        case "stepper": return qsTr("Reset")
+        }
+        return qsTr("Repair")
     }
 
     function machineName(id) {
@@ -72,6 +104,7 @@ ApplicationWindow {
         case "otis": return qsTr("Otis, 1950s")
         case "westinghouse": return qsTr("Westinghouse, 1960s")
         case "ac": return qsTr("Two-speed AC")
+        case "relay": return qsTr("Stepped selector, 1960s")
         }
         return id
     }
@@ -80,6 +113,7 @@ ApplicationWindow {
         case "otis": return qsTr("Tape-driven selector with a motor-driven advancer; Ward-Leonard drive with three accelerating contactors, notched back down by the selector; inductor leveling and releveling.")
         case "westinghouse": return qsTr("Selsyn-driven selector whose advance carriage is caught by a stop pawl, the closing gap shaping a smooth slowdown; regulated generator drive.")
         case "ac": return qsTr("No MG set: a two-speed AC motor, slowed and stopped by hoistway cams, with floor relays notched on by the cams. No releveling.")
+        case "relay": return qsTr("A stepping switch on the controller for a selector, notched a floor at a time by vanes in the hoistway that are all alike, and reset at the top and bottom landings; relays for the rest, with floor, stop and lantern relays at every landing; Ward-Leonard drive with five accelerating contactors and a wye-delta MG starter.")
         }
         return ""
     }
@@ -97,8 +131,44 @@ ApplicationWindow {
         if (/^[0-9]+D$/.test(name))
             return qsTr("Down hall call relay for floor %1").arg(floorName)
         if (/^[0-9]+FL$/.test(name))
-            return qsTr("Floor relay for floor %1: notched on by the hoistway cams, it marks the floor the car is bound for").arg(floorName)
+            return backend.selectorKind === "relay"
+                   ? qsTr("Floor relay for floor %1: picked up through the stepping switch's floor deck while the stepper stands at floor %1; lights the position indicator").arg(floorName)
+                   : qsTr("Floor relay for floor %1: notched on by the hoistway cams, it marks the floor the car is bound for").arg(floorName)
+        if (/^[0-9]+US$/.test(name))
+            return qsTr("Up stop relay for floor %1: a car call there, or an up hall call this car may answer; with the stepper notched to floor %1 going up, it picks up the stopping relay").arg(floorName)
+        if (/^[0-9]+DS$/.test(name))
+            return qsTr("Down stop relay for floor %1: a car call there, or a down hall call this car may answer; with the stepper notched to floor %1 going down, it picks up the stopping relay").arg(floorName)
+        if (/^[0-9]+UL$/.test(name))
+            return qsTr("Up lantern relay for floor %1: lights the up hall lantern there, and strikes its gong once, as the car stops to leave going up").arg(floorName)
+        if (/^[0-9]+DL$/.test(name))
+            return qsTr("Down lantern relay for floor %1: lights the down hall lantern there, and strikes its gong twice, as the car stops to leave going down").arg(floorName)
         switch (name) {
+        case "PH": return qsTr("Phase relay: proves all three phases of the line are there, the right way round; the safety string runs through it")
+        case "MGY": return qsTr("Wye starting contactor: starts the MG set's motor in wye, on reduced current")
+        case "MGD": return qsTr("Delta running contactor: after a timed transfer, runs the MG set's motor in delta; the wye contactor drops out")
+        case "RUN": return qsTr("Run relay: a direction switch is in; feeds the high-speed relay")
+        case "BKX": return qsTr("Brake holding relay: once the brake has lifted on full voltage, cuts its coil to a holding voltage")
+        case "HS": return qsTr("High-speed relay: in from the start of a run until the slowdown; the last accelerating contactor runs through it")
+        case "4A": return qsTr("Fourth accelerating contactor: shorts the next step of field resistance; dropped by the first slowdown step relay")
+        case "5A": return qsTr("Fifth accelerating contactor: full field, rated speed; drops with the high-speed relay at the slowdown")
+        case "UV": return qsTr("Up notching relay: the car-top notching switch is on an up notching vane, about a slowdown distance below a landing; it notches the stepper up a landing. The vanes are all alike: only the stepper counts the landings")
+        case "DV": return qsTr("Down notching relay: the car-top notching switch is on a down notching vane, about a slowdown distance above a landing; it notches the stepper down a landing. The vanes are all alike: only the stepper counts the landings")
+        case "SNU": return qsTr("Up notching magnet: pulls the stepping switch's ratchet round one landing up; at the top landing the reset switch has it interrupt itself and pull again until the stepper is there too")
+        case "SND": return qsTr("Down notching magnet: pulls the stepping switch's ratchet round one landing down; at the bottom landing the reset switch has it interrupt itself and pull again until the stepper is there too")
+        case "UTR": return qsTr("Up terminal reset relay: the car is at the top landing; drives the stepper up to the top landing wherever it stands, and holds the car there until it is")
+        case "DTR": return qsTr("Down terminal reset relay: the car is at the bottom landing; drives the stepper down to the bottom landing wherever it stands, and holds the car there until it is")
+        case "HR": return qsTr("Homing relay: the car can't trust its stepper (moved on inspection, or left between landings); takes it down to the bottom landing, answering nothing, to have the stepper reset")
+        case "SV4": return qsTr("First slowdown step relay: sealed in at its vane, most of a slowdown distance out; drops the fourth accelerating contactor")
+        case "SV3": return qsTr("Second slowdown step relay: sealed in at three quarters of a slowdown distance out; drops the third accelerating contactor")
+        case "SV2": return qsTr("Third slowdown step relay: sealed in nearer the floor; drops the second accelerating contactor")
+        case "SV1": return qsTr("Last slowdown step relay: sealed in at half a slowdown distance out; drops the first accelerating contactor, down to leveling")
+        case "CA": return qsTr("Calls above relay: a call waits above the car, through the chain of floor relay contacts; sets the up preference")
+        case "CB": return qsTr("Calls below relay: a call waits below the car; sets the down preference")
+        case "UTS": return qsTr("Up terminal slowdown switch: opens near the top of the hoistway, and slows the car for the top landing if the stepper hasn't, whatever the stepper says")
+        case "DTS": return qsTr("Down terminal slowdown switch: opens near the bottom of the hoistway, and slows the car for the bottom landing if the stepper hasn't, whatever the stepper says")
+        case "DZ": return qsTr("Door zone relay: the car is within a landing's leveling vane, where the doors may open")
+        case "DOL": return qsTr("Door open limit relay: the doors are fully open; starts the dwell timer")
+        case "PE": return qsTr("Light ray relay: someone is crossing the doorway; holds the dwell timer off, and a moment after they are through")
         case "SAF": return qsTr("Safety relay: the car stop switch, motor overload relay, governor switch, car safety switch and final limits in series")
         case "OL": return qsTr("Motor overload relay: a thermal element that trips on a long overloaded run and stays open until it has cooled and is reset by hand")
         case "GOV": return qsTr("Governor switch relay: the overspeed governor's switch, which opens a little below its tripping speed and stays open until reset by hand")
@@ -120,10 +190,14 @@ ApplicationWindow {
         case "AM": return backend.selectorKind === "selsyn"
                    ? qsTr("Advance motor relay: runs the advance carriage out to its lead ahead of the synchronous carriage")
                    : qsTr("Advancer motor relay: drives the selector's advancer carriage to the next floor bar, once the doors are closed and locked and the car is ready to run")
-        case "ST": return qsTr("Stopping relay: the advancer's brushes found a reason to stop at their floor; the lantern there lights")
+        case "ST": return backend.selectorKind === "relay"
+                   ? qsTr("Stopping relay: the stepper has notched to a floor whose stop relay is in, or with nothing beyond it, while the notching switch is still on its vane; the car will stop there")
+                   : qsTr("Stopping relay: the advancer's brushes found a reason to stop at their floor; the lantern there lights")
         case "SD": return backend.selectorKind === "cams"
                    ? qsTr("Slowdown relay: the car-top switch met the slowdown cam of a floor with a call; transfers to the slow winding")
-                   : qsTr("Slowdown relay: the crosshead's cam reached the floor bar's slowdown contact; starts notching the accelerating contactors out")
+                   : backend.selectorKind === "relay"
+                     ? qsTr("Slowdown relay: with the stopping relay in, the car reached the floor's slowdown point, or a terminal slowdown switch opened; drops the high-speed relay and arms the slowdown steps")
+                     : qsTr("Slowdown relay: the crosshead's cam reached the floor bar's slowdown contact; starts notching the accelerating contactors out")
         case "UPL": return qsTr("Up pawl relay: projects the stop pawl to catch the next floor-stop unit going up")
         case "DPL": return qsTr("Down pawl relay: projects the stop pawl to catch the next floor-stop unit going down")
         case "LU": return qsTr("Up leveling inductor relay: the car is below the landing, inside the leveling zone")
@@ -539,7 +613,7 @@ ApplicationWindow {
 
                             ColumnLayout {
                                 anchors.fill: parent
-                                spacing: 4
+                                spacing: 2
                                 FaultLine {
                                     label: qsTr("Main fuses")
                                     value: backend.fusesBlown ? qsTr("blown") : qsTr("good")
@@ -584,15 +658,32 @@ ApplicationWindow {
                                     fault: backend.finalLimit
                                     action: ""
                                 }
-                                FaultLine {
-                                    objectName: "breakdownLine"
-                                    label: qsTr("Breakdown")
-                                    value: backend.faults.length > 0 ? backend.faults.map(win.faultText).join(", ") : qsTr("none")
-                                    fault: backend.faults.length > 0
-                                    action: qsTr("Repair")
-                                    actionName: "repair"
-                                    hint: backend.faults.length > 0 ? backend.faults.map(win.faultText).join(", ") : ""
-                                    onTriggered: backend.repair()
+                                // Each breakdown on its own line, with its
+                                // remedy (K sees to them all); the list
+                                // scrolls if more have gone than it shows.
+                                ListView {
+                                    objectName: "breakdowns"
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    clip: true
+                                    spacing: 2
+                                    interactive: contentHeight > height
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    ScrollIndicator.vertical: ScrollIndicator { active: true }
+                                    model: backend.faults.length > 0 ? backend.faults : [{ kind: "" }]
+                                    delegate: FaultLine {
+                                        required property var modelData
+                                        required property int index
+                                        width: ListView.view.width
+                                        objectName: "breakdown" + index
+                                        label: win.faultLabel(modelData)
+                                        value: win.faultValue(modelData)
+                                        fault: modelData.kind !== ""
+                                        action: modelData.kind !== "" ? win.faultAction(modelData) : qsTr("Repair")
+                                        actionName: "repair" + index
+                                        hint: win.faultHint(modelData)
+                                        onTriggered: backend.repairFault(modelData.kind, modelData.index !== undefined ? modelData.index : -1)
+                                    }
                                 }
                             }
                         }
@@ -827,7 +918,7 @@ ApplicationWindow {
                     { keys: "L  Shift+L", action: qsTr("More or less brake wear") },
                     { keys: "Y  Shift+Y", action: qsTr("More or less wear and tear") },
                     { keys: "B", action: qsTr("Random breakdowns on or off") },
-                    { keys: "K", action: qsTr("Repair a breakdown") },
+                    { keys: "K", action: qsTr("Repair every breakdown") },
                     { keys: ".  ,", action: qsTr("Rated speed up or down, 25 ft/min") },
                     { keys: "U  Shift+U", action: qsTr("More or less acceleration") },
                     { keys: "D  Shift+D", action: qsTr("More or less deceleration") },
@@ -870,7 +961,7 @@ ApplicationWindow {
         required property var car
         readonly property string kind: backend.selectorKind
         title: {
-            const title = kind === "cams" ? qsTr("Hoistway cams") : qsTr("Floor selector")
+            const title = kind === "cams" ? qsTr("Hoistway cams") : kind === "relay" ? qsTr("Stepping selector") : qsTr("Floor selector")
             return backend.carCount > 1 ? qsTr("%1, car %2").arg(title).arg(win.carLetter(car.index)) : title
         }
         marked: backend.carCount > 1 && car.selected
@@ -895,19 +986,23 @@ ApplicationWindow {
                       ? qsTr("Tape-driven, to scale. The advancer runs ahead to the next floor the car can still stop at.")
                       : backend.selectorKind === "selsyn"
                         ? qsTr("Driven by a selsyn. The advance carriage leads by a slowdown distance; a pawl catches it at the stopping floor.")
-                        : qsTr("Cams on the hoistway wall work a car-top switch; floor relays remember the floor ahead.")
+                        : backend.selectorKind === "relay"
+                          ? qsTr("A stepping switch, notched a floor at a time by vanes all alike; the top and bottom landings reset it.")
+                          : qsTr("Cams on the hoistway wall work a car-top switch; floor relays remember the floor ahead.")
             }
             Loader {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 sourceComponent: selectorPanel.kind === "tape" ? tapeSelector
-                                 : selectorPanel.kind === "selsyn" ? selsynSelector : camSelector
+                                 : selectorPanel.kind === "selsyn" ? selsynSelector
+                                 : selectorPanel.kind === "relay" ? steppingSelector : camSelector
             }
         }
 
         Component { id: tapeSelector; TapeSelector { car: selectorPanel.car } }
         Component { id: selsynSelector; SelsynSelector { car: selectorPanel.car } }
         Component { id: camSelector; CamSelector { car: selectorPanel.car } }
+        Component { id: steppingSelector; SteppingSelector { car: selectorPanel.car } }
     }
 
     // One car's drive, car station and relay panel. With two cars the window
@@ -1130,15 +1225,16 @@ ApplicationWindow {
                                 let n = 0
                                 for (const relay of controls.car.relays)
                                     if (relay.group === group.modelData.key) ++n
-                                return n * 55
+                                return n * (win.manyRelays ? 33 : 55)
                             }
-                            spacing: 5
+                            spacing: win.manyRelays ? 3 : 5
                             Repeater {
                                 model: controls.car.relays
                                 delegate: RelayCard {
                                     required property var modelData
                                     required property int index
                                     visible: modelData.group === group.modelData.key
+                                    tiny: win.manyRelays
                                     objectName: "relay_" + modelData.name
                                     name: modelData.name
                                     description: win.describe(modelData.name, modelData.floor)
@@ -1174,7 +1270,7 @@ ApplicationWindow {
                             id: callRow
                             required property var modelData
                             // Wraps in a narrow panel; the rows line up when they don't.
-                            width: Math.min(relayFlow.width, modelData.relays.length * 41 - 3)
+                            width: Math.min(relayFlow.width, modelData.relays.length * (win.manyRelays ? 33 : 41) - 3)
                             spacing: 3
                             Repeater {
                                 model: callRow.modelData.relays
@@ -1183,11 +1279,12 @@ ApplicationWindow {
                                     required property var modelData
                                     readonly property bool hall: callRow.modelData.hall
                                     readonly property var info: modelData >= 0 ? (hall ? backend.groupRelays : controls.car.relays)[modelData] : null
-                                    implicitWidth: 38
-                                    implicitHeight: 40
+                                    implicitWidth: win.manyRelays ? 30 : 38
+                                    implicitHeight: win.manyRelays ? 30 : 40
                                     RelayCard {
                                         visible: slot.info !== null
-                                        compact: true
+                                        compact: !win.manyRelays
+                                        tiny: win.manyRelays
                                         name: slot.info ? slot.info.name : ""
                                         description: slot.info ? win.describe(slot.info.name, slot.info.floor) : ""
                                         coil: slot.info !== null && (slot.hall ? backend.groupCoil : controls.car.relayCoil)[slot.modelData] === true
@@ -1292,7 +1389,7 @@ ApplicationWindow {
         }
         Item {
             Layout.fillWidth: true
-            implicitHeight: 24
+            implicitHeight: 22
             HoverHandler { id: faultHover }
             ToolTip.visible: faultHover.hovered && faultLine.hint !== ""
             ToolTip.text: faultLine.hint
@@ -1318,8 +1415,8 @@ ApplicationWindow {
             visible: faultLine.action !== ""
             objectName: faultLine.actionName
             Layout.preferredWidth: Math.max(58, actionLabel.implicitWidth + 16)
-            Layout.preferredHeight: 22
-            radius: Math.min(11, theme.radius)
+            Layout.preferredHeight: 20
+            radius: Math.min(10, theme.radius)
             color: "transparent"
             border.color: faultLine.actionEnabled ? theme.accent : theme.colors.selection
             Label {

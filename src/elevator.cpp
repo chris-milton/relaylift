@@ -28,7 +28,12 @@ double sign(double v) { return v > 0 ? 1 : v < 0 ? -1 : 0; }
 // Westinghouse's self-synchronous selector of the early 1960s (Savage, US
 // patent 3,160,232) on a regulated generator at 500 ft/min; and the plain
 // two-speed AC car of a small building at 150 ft/min, slowed and stopped by
-// cams in the hoistway, with no leveling but what the slow winding gives.
+// cams in the hoistway, with no leveling but what the slow winding gives; and
+// an all-relay controller at 400 ft/min, after the stepping selectors of the
+// late 1960s (as in Senn, US patent 3,592,296): a stepping switch on the
+// controller, notched a floor at a time by vanes in the hoistway that are all
+// alike, and reset at the terminal landings, on a stepped Ward-Leonard drive
+// like the Otis's.
 // Each can be adjusted for another rated speed over the range its drive
 // allows; the selector's slowdown distances go with it.
 const std::vector<Profile> &profiles() {
@@ -39,6 +44,8 @@ const std::vector<Profile> &profiles() {
          1900, 0.45, 0.01, 2.0, true, 1.02, 3.56, 3.6, {1.0, 1.0, 1.5}},
         {"ac", DriveKind::AcTwoSpeed, SelectorKind::HoistwayCams, 6, 3.05, 0.76, 0.90, 0.0, 0.040, 1135, 1300,
          0.40, 0.06, 1.9, false, 0.25, 1.02, 2.8, {0.8, 0.8, 1.5}},
+        {"relay", DriveKind::WardLeonard, SelectorKind::RelayLogic, 12, 3.66, 2.03, 2.40, 0.30, 0.0115, 1360,
+         1600, 0.45, 0.03, 2.0, true, 0.51, 2.54, 3.6, {0.6, 1.0, 3.7}},
     };
     return list;
 }
@@ -60,10 +67,17 @@ void RelayBank::settle() {
 }
 
 bool RelayBank::moving() const {
-    for (const auto &relay : m_relays)
-        if ((relay.forced ? relay.forced > 0 : relay.coil && !relay.burnt) != relay.picked)
+    for (std::size_t i = 0; i < m_relays.size(); ++i)
+        if (!settled(int(i)))
             return true;
     return false;
+}
+
+bool RelayBank::settled(int relay) const {
+    if (relay < 0)
+        return true;
+    const Relay &r = m_relays[relay];
+    return (r.forced ? r.forced > 0 : r.coil && !r.burnt) == r.picked;
 }
 
 void RelayBank::update(double dt, double time, int bank, std::vector<RelayEvent> &events) {
@@ -99,7 +113,12 @@ Elevator::Elevator(const Profile &profile, Group &group, int index)
     m_role.fill(-1);
     m_carCall.fill(-1);
     m_floorRelay.fill(-1);
+    m_upStop.fill(-1);
+    m_downStop.fill(-1);
+    m_upLantern.fill(-1);
+    m_downLantern.fill(-1);
     const Profile &p = m_profile;
+    const bool relays = p.selector == SelectorKind::RelayLogic;
     m_speedRated = m_nextSpeed = p.contractSpeed;
     m_ride = m_nextRide = p.ride;
 
@@ -109,6 +128,10 @@ Elevator::Elevator(const Profile &profile, Group &group, int index)
     auto add = [this](Role role, const char *name, RelayGroup group, double pickup, double dropout) {
         m_role[role] = m_bank.add(name, group, pickup, dropout);
     };
+    // The phase relay proves the three-phase line is there, and the right
+    // way round, before anything else may run.
+    if (relays)
+        add(PH, "PH", Safety, 0.05, 0.02);
     add(SAF, "SAF", Safety, 0.03, 0.02);
     add(OL, "OL", Safety, 0.05, 0.02);
     add(GOV, "GOV", Safety, 0.03, 0.02);
@@ -117,17 +140,35 @@ Elevator::Elevator(const Profile &profile, Group &group, int index)
     add(DL, "DL", Safety, 0.25, 0.02);
     if (p.drive != DriveKind::AcTwoSpeed) {
         add(MG, "MG", Safety, 0.12, 0.10);
+        // The all-relay controller starts its MG set wye-delta: started on
+        // the wye contactor, and after a timed transfer, run on delta.
+        if (relays) {
+            add(MGY, "MGY", Safety, 0.08, 0.05);
+            add(MGD, "MGD", Safety, 2.00, 0.05);
+        }
         add(GR, "GR", Safety, 0.05, 0.05);
     }
     add(UP, "UP", Drive, 0.04, 0.04);
     add(DP, "DP", Drive, 0.04, 0.04);
     add(U, "U", Drive, 0.08, 0.05);
     add(D, "D", Drive, 0.08, 0.05);
+    if (relays)
+        add(RUN, "RUN", Drive, 0.03, 0.03);
     add(BK, "BK", Drive, 0.18, 0.06);
+    if (relays) {
+        // The brake coil lifts on full voltage; once it has, the holding
+        // relay cuts it to a holding voltage so it runs cool.
+        add(BKX, "BKX", Drive, 0.50, 0.03);
+        add(HS, "HS", Drive, 0.04, 0.04);
+    }
     if (p.drive == DriveKind::WardLeonard) {
         add(A1, "1A", Drive, 0.60, 0.07);
         add(A2, "2A", Drive, 0.70, 0.07);
         add(A3, "3A", Drive, 0.80, 0.07);
+        if (relays) {
+            add(A4, "4A", Drive, 0.80, 0.07);
+            add(A5, "5A", Drive, 0.80, 0.07);
+        }
     }
     if (p.drive == DriveKind::AcTwoSpeed) {
         add(FW, "F", Drive, 0.06, 0.02);
@@ -147,6 +188,31 @@ Elevator::Elevator(const Profile &profile, Group &group, int index)
     case SelectorKind::HoistwayCams:
         add(SD, "SD", Selector, 0.04, 0.05);
         break;
+    case SelectorKind::RelayLogic:
+        add(UV, "UV", Selector, 0.02, 0.02);
+        add(DV, "DV", Selector, 0.02, 0.02);
+        add(ST, "ST", Selector, 0.04, 0.05);
+        add(SD, "SD", Selector, 0.04, 0.05);
+        add(SV4, "SV4", Selector, 0.03, 0.03);
+        add(SV3, "SV3", Selector, 0.03, 0.03);
+        add(SV2, "SV2", Selector, 0.03, 0.03);
+        add(SV1, "SV1", Selector, 0.03, 0.03);
+        add(CA, "CA", Selector, 0.03, 0.04);
+        add(CB, "CB", Selector, 0.03, 0.04);
+        add(UTS, "UTS", Selector, 0.03, 0.02);
+        add(DTS, "DTS", Selector, 0.03, 0.02);
+        add(DZ, "DZ", Selector, 0.03, 0.02);
+        // The stepping switch's two notching magnets, each notching it a
+        // floor as its armature pulls in; the relays of the reset switches
+        // at the top and bottom landings, which drive it home there; and
+        // the homing relay, which sends the car to the bottom landing to
+        // have it reset.
+        add(SNU, "SNU", Stepper, 0.03, 0.03);
+        add(SND, "SND", Stepper, 0.03, 0.03);
+        add(UTR, "UTR", Stepper, 0.03, 0.02);
+        add(DTR, "DTR", Stepper, 0.03, 0.02);
+        add(HR, "HR", Stepper, 0.05, 0.05);
+        break;
     }
     if (p.levelingZone > 0) {
         add(LU, "LU", Selector, 0.03, 0.02);
@@ -159,11 +225,39 @@ Elevator::Elevator(const Profile &profile, Group &group, int index)
     add(DO, "DO", Doors, 0.06, 0.04);
     add(DT, "DT", Doors, 3.00, 0.03);
     add(DC, "DC", Doors, 0.06, 0.04);
+    if (relays) {
+        add(DOL, "DOL", Doors, 0.03, 0.03);
+        // The light ray across the doorway holds the doors while anyone is
+        // crossing it, and a moment after.
+        add(PE, "PE", Doors, 0.02, 0.30);
+    }
     for (int f = 0; f < p.floors; ++f)
         m_carCall[f] = m_bank.add(std::to_string(f + 1) + "C", Calls, 0.025, 0.035, f);
     if (p.selector == SelectorKind::HoistwayCams)
         for (int f = 0; f < p.floors; ++f)
             m_floorRelay[f] = m_bank.add(std::to_string(f + 1) + "FL", Selector, 0.03, 0.03, f);
+    if (relays) {
+        // For every landing: its floor relay, its up and down stop relays,
+        // and the relays that light its hall lanterns for this car.
+        for (int f = 0; f < p.floors; ++f) {
+            const std::string n = std::to_string(f + 1);
+            m_floorRelay[f] = m_bank.add(n + "FL", Floors, 0.03, 0.03, f);
+            if (f < p.floors - 1)
+                m_upStop[f] = m_bank.add(n + "US", Floors, 0.03, 0.04, f);
+            if (f > 0)
+                m_downStop[f] = m_bank.add(n + "DS", Floors, 0.03, 0.04, f);
+            if (f < p.floors - 1)
+                m_upLantern[f] = m_bank.add(n + "UL", Floors, 0.04, 0.04, f);
+            if (f > 0)
+                m_downLantern[f] = m_bank.add(n + "DL", Floors, 0.04, 0.04, f);
+            for (int relay : {m_upStop[f], m_upLantern[f]})
+                if (relay >= 0)
+                    m_bank.relays()[relay].direction = 1;
+            for (int relay : {m_downStop[f], m_downLantern[f]})
+                if (relay >= 0)
+                    m_bank.relays()[relay].direction = -1;
+        }
+    }
     m_latched.assign(m_bank.relays().size(), false);
 
     // The car hangs at the bottom landing with its ropes stretched by its weight.
@@ -320,19 +414,19 @@ bool Elevator::chance(double probability) {
     return m_group.random(1000000) < probability * 1e6;
 }
 
-// Something gives, roughly in the proportions the service records of these
-// machines show: relay coils burning out, a brake not lifting clear, old
-// fuse links letting go on a starting surge, and the governor switch shaken
-// open.
-void Elevator::breakDown() {
-    const int pick = m_group.random(100);
-    if (pick < 45 && m_burntRelay < 0)
+// Something gives as a run starts, each part in its own time and roughly in
+// the proportions the service records of these machines show: relay coils
+// burning out, a brake not lifting clear, old fuse links letting go on a
+// starting surge, and the governor switch shaken open. Any of them may go
+// on top of whatever has gone already.
+void Elevator::breakDown(double rate) {
+    if (chance(0.45 * rate))
         fail(Fault::BurntCoil);
-    else if (pick < 65)
+    if (!m_brakeDrag && chance(0.20 * rate))
         fail(Fault::BrakeDrag);
-    else if (pick < 85)
+    if (chance(0.20 * rate))
         fail(Fault::Fuse);
-    else
+    if (chance(0.15 * rate))
         fail(Fault::GovernorSwitch);
 }
 
@@ -344,15 +438,15 @@ void Elevator::fail(Fault fault, int relay) {
     case Fault::BurntCoil: {
         if (relay < 0) {
             std::vector<int> coils;
-            for (Role role : {A2, A3, GR, AM, LU, LD})
+            for (Role role : {A2, A3, A4, A5, GR, AM, LU, LD, HS, SNU, SND})
                 if (has(role))
                     coils.push_back(m_role[role]);
             coils.push_back(m_carCall[m_group.random(m_profile.floors)]);
             relay = coils[m_group.random(int(coils.size()))];
         }
-        if (m_burntRelay >= 0)
-            m_bank.relays()[m_burntRelay].burnt = false;
-        m_burntRelay = relay;
+        if (relay < 0 || m_bank.relays()[relay].burnt)
+            break;
+        m_burnt.push_back(relay);
         m_bank.relays()[relay].burnt = true;
         break;
     }
@@ -368,20 +462,61 @@ void Elevator::fail(Fault fault, int relay) {
         // Vibration shakes the governor's switch open.
         m_governorTripped = true;
         break;
+    case Fault::StepperSlip:
+        // The stepper's pawl, worn, slips off a tooth of its ratchet; or the
+        // notching circuit chatters and the magnet pulls in twice.
+        if (m_profile.selector == SelectorKind::RelayLogic)
+            m_slipNext = relay > 0 ? 1 : -1;
+        break;
     }
 }
 
-// The mechanic's visit: the lock contact cleaned, a new coil, the brake
-// adjusted. Fuses and the governor have their own resets.
+// The mechanic's visit: the lock contact cleaned, new coils, the brake
+// adjusted, and the stepper set by hand to the landing the car is at (or
+// bound for). Fuses and the governor have their own resets.
 bool Elevator::repair() {
     if (!brokenDown())
         return false;
-    m_lockFault = false;
-    m_brakeDrag = false;
-    if (m_burntRelay >= 0)
-        m_bank.relays()[m_burntRelay].burnt = false;
-    m_burntRelay = -1;
+    repair(Fault::DoorLock);
+    repair(Fault::BrakeDrag);
+    repair(Fault::StepperSlip);
+    while (!m_burnt.empty())
+        repair(Fault::BurntCoil, m_burnt.front());
     return true;
+}
+
+bool Elevator::repair(Fault fault, int relay) {
+    switch (fault) {
+    case Fault::DoorLock:
+        if (!m_lockFault)
+            return false;
+        m_lockFault = false;
+        return true;
+    case Fault::BurntCoil: {
+        const auto it = std::find(m_burnt.begin(), m_burnt.end(), relay);
+        if (it == m_burnt.end())
+            return false;
+        m_bank.relays()[relay].burnt = false;
+        m_burnt.erase(it);
+        return true;
+    }
+    case Fault::BrakeDrag:
+        if (!m_brakeDrag)
+            return false;
+        m_brakeDrag = false;
+        return true;
+    case Fault::StepperSlip:
+        if (m_stepError == 0)
+            return false;
+        m_advancer = std::clamp(m_advancer - m_stepError, 0, m_profile.floors - 1);
+        m_stepError = 0;
+        m_slipNext = 0;
+        return true;
+    case Fault::Fuse:
+    case Fault::GovernorSwitch:
+        break;
+    }
+    return false;
 }
 
 void Elevator::blowFuses() {
@@ -442,9 +577,21 @@ bool Elevator::idle() const {
     return direction() == 0 && !anyCarCall() && !m_homeCall && m_seekFloor < 0 && m_door <= 0 && !m_openRequest;
 }
 
+// The all-relay car making a homing run is out of the group's service
+// until its stepper has been reset.
 bool Elevator::inService() const {
-    return !picked(INS) && picked(SAF) && !m_fusesBlown && m_stopSwitch;
+    return !picked(INS) && picked(SAF) && !m_fusesBlown && m_stopSwitch && !m_homingWanted && !picked(HR);
 }
+
+bool Elevator::resetDue() const {
+    if (m_profile.selector != SelectorKind::RelayLogic || direction() != 0 || std::abs(m_speed) > 0.01)
+        return false;
+    return (picked(UTR) && m_advancer < m_profile.floors - 1) || (picked(DTR) && m_advancer > 0);
+}
+
+double Elevator::reportedPosition() const { return position() + m_stepError * m_profile.floorHeight; }
+
+int Elevator::reportedFloor() const { return std::clamp(nearestFloor() + m_stepError, 0, m_profile.floors - 1); }
 
 int Elevator::preference() const {
     if (picked(UP))
@@ -478,7 +625,7 @@ bool Elevator::callsBeyond(double position, int direction) const {
 }
 
 double Elevator::farthestCall(int direction) const {
-    double farthest = position();
+    double farthest = reportedPosition();
     for (int f = 0; f < m_profile.floors; ++f) {
         const double y = f * m_profile.floorHeight;
         if (callAt(f) && direction * (y - farthest) > 0)
@@ -491,7 +638,7 @@ int Elevator::stopsAhead(int direction) const {
     int stops = 0;
     const double here = m_profile.levelingZone > 0 ? m_profile.levelingZone : atFloorTolerance();
     for (int f = 0; f < m_profile.floors; ++f)
-        if (direction * (f * m_profile.floorHeight - position()) > here && callAt(f))
+        if (direction * (f * m_profile.floorHeight - reportedPosition()) > here && callAt(f))
             ++stops;
     return stops;
 }
@@ -516,13 +663,20 @@ bool Elevator::willAnswer(int floor, int direction) const {
         return false;
     const double y = floor * m_profile.floorHeight;
     const int dir = this->direction();
+    const bool stepping = m_profile.selector == SelectorKind::RelayLogic;
+    // The all-relay car on its way to have its stepper reset answers none.
+    if (stepping && (resetDue() || m_homingWanted || picked(HR)))
+        return false;
     bool bound = false;
     if (dir == 0) {
-        // Standing level at the floor, the car answers there at once.
-        bound = !m_relevelRun && std::abs(position() - y) <= atFloorTolerance();
+        // Standing level at the floor, the car answers there at once; the
+        // all-relay car, standing level where its stepper names the floor.
+        const double level = nearestFloor() * m_profile.floorHeight;
+        bound = !m_relevelRun && (stepping ? m_advancer == floor && std::abs(position() - level) <= atFloorTolerance()
+                                           : std::abs(position() - y) <= atFloorTolerance());
     } else if (normalRun()) {
         if (m_landing)
-            bound = m_landingFloor == floor;
+            bound = (stepping ? m_landingStep : m_landingFloor) == floor;
         else if (m_advancer == floor) {
             switch (m_profile.selector) {
             case SelectorKind::TapeAdvancer:
@@ -535,6 +689,9 @@ bool Elevator::willAnswer(int floor, int direction) const {
                 break;
             case SelectorKind::HoistwayCams:
                 bound = picked(SD);
+                break;
+            case SelectorKind::RelayLogic:
+                bound = picked(ST);
                 break;
             }
         }
@@ -593,6 +750,8 @@ bool Elevator::quiescent() const {
         return false;
     if (m_settle != 0 || m_lockWait > 0 || m_landingFloor >= 0 || (m_brakeWear > 0.2 && std::abs(gravityForce()) > 0))
         return false;
+    if (m_homingWanted || resetDue() || picked(HR))
+        return false;
     if (m_bank.moving())
         return false;
     for (std::size_t i = 0; i < m_latched.size(); ++i)
@@ -621,15 +780,15 @@ void Elevator::step(double dt, double time, std::vector<RelayEvent> &events) {
         m_settleArmed = true;
     else if (direction() != 0)
         m_settleArmed = false;
-    // Parts fail in use: as a run starts, and as the doors close on a lock
-    // contact. A dirty lock contact may wipe itself clean as the doors open.
-    // The rates are far above any real machine's, so that a session sees
-    // some: about one run in two hundred on a new machine, one in fifteen on
-    // a worn-out one.
+    // Parts fail in use: as a run starts, as the doors close on a lock
+    // contact, and (on the all-relay car) as the stepper notches. A dirty
+    // lock contact may wipe itself clean as the doors open. The rates are
+    // far above any real machine's, so that a session sees some: about one
+    // run in two hundred on a new machine, one in fifteen on a worn-out one.
     if (m_group.breakdowns()) {
-        if (normal && !m_wasNormalRun && chance(0.02 * (0.25 + 3 * m_wear)))
-            breakDown();
-        if (doorsOpen && m_door <= 0 && chance(0.01 * (0.25 + 3 * m_wear)))
+        if (normal && !m_wasNormalRun)
+            breakDown(breakdownRate());
+        if (doorsOpen && m_door <= 0 && chance(0.5 * breakdownRate()))
             fail(Fault::DoorLock);
     }
     if (!doorsFullyOpen && m_door >= 1 && m_lockFault && chance(0.4))
@@ -679,12 +838,26 @@ void Elevator::physics(double dt) {
         double target = 0;
         if (dir != 0 && picked(GR)) {
             double field = 0.14;
-            if (picked(A1))
-                field = 0.35;
-            if (picked(A2))
-                field = 0.65;
-            if (picked(A3))
-                field = 1.0;
+            if (has(A5)) {
+                // Five steps, the all-relay controller's, closer together.
+                if (picked(A1))
+                    field = 0.25;
+                if (picked(A2))
+                    field = 0.40;
+                if (picked(A3))
+                    field = 0.58;
+                if (picked(A4))
+                    field = 0.78;
+                if (picked(A5))
+                    field = 1.0;
+            } else {
+                if (picked(A1))
+                    field = 0.35;
+                if (picked(A2))
+                    field = 0.65;
+                if (picked(A3))
+                    field = 1.0;
+            }
             if (leveling)
                 field = levelField;
             if (m_relevelRun)
@@ -956,6 +1129,7 @@ void Elevator::physics(double dt) {
         break;
     }
     case SelectorKind::HoistwayCams:
+    case SelectorKind::RelayLogic:
         m_carriage = m_advancer * H;
         break;
     }
@@ -1009,14 +1183,23 @@ void Elevator::protection(double dt) {
 void Elevator::answerAtFloor() {
     if (direction() != 0 || std::abs(m_speed) > 0.001)
         return;
+    // The all-relay car answers nothing while its stepper is being reset,
+    // nor while it is to go and have it reset.
+    const bool stepping = m_profile.selector == SelectorKind::RelayLogic;
+    if (stepping && (resetDue() || m_homingWanted || picked(HR)))
+        return;
     // The stop is over once the car stands, at the sill or not.
     const bool landing = m_landing;
     m_landing = false;
-    const int floor = nearestFloor();
+    const int level = nearestFloor();
     const double tolerance = atFloorTolerance();
-    if (std::abs(position() - floor * m_profile.floorHeight) > tolerance || picked(INS) || m_fusesBlown)
+    if (std::abs(position() - level * m_profile.floorHeight) > tolerance || picked(INS) || m_fusesBlown)
         return;
     m_landingFloor = -1;
+    m_landingStep = -1;
+    // The calls answered are those of the floor the selector stands at: on
+    // the all-relay car, the one its stepper names, wherever the car is.
+    const int floor = stepping ? m_advancer : level;
     if (m_homeCall && floor == 0)
         m_homeCall = false;
     if (floor == m_seekFloor) {
@@ -1052,8 +1235,14 @@ void Elevator::answerAtFloor() {
         m_lantern = hall;
         answered = true;
         if (m_group.passengers()) {
-            m_boarding += m_group.takeWaiting(floor, hall);
-            m_boardDirection = hall;
+            if (floor == level) {
+                m_boarding += m_group.takeWaiting(floor, hall);
+                m_boardDirection = hall;
+            } else {
+                // Their lantern lit and their button went out, but no car
+                // came: they press again once it has gone.
+                m_group.deferWaiting(floor, hall);
+            }
         }
     }
     if (answered) {
@@ -1063,8 +1252,11 @@ void Elevator::answerAtFloor() {
                         : travel != 0 && callsBeyond(here, -travel) ? -travel
                                                                      : 0;
         }
+        // Riders take the position indicator's word for it: told they are
+        // at their floor, they step out, wherever the car really is.
         if (carCall)
             m_alighting = int(std::count(m_riders.begin(), m_riders.end(), floor));
+        m_doorFloor = floor;
         // A hall call holds the doors a little longer than a car call.
         m_dwell = hall != 0 && !carCall ? 4.0 : 3.0;
         m_openRequest = true;
@@ -1080,7 +1272,11 @@ void Elevator::answerAtFloor() {
 // one in presses the button for their floor. Nobody squeezes into a car that
 // already looks full; freight is another matter.
 void Elevator::passengersAtFloor(double dt) {
-    const int floor = nearestFloor();
+    // The floor the doors opened to answer, which on the all-relay car is
+    // the one its indicator shows; until the car runs again.
+    if (normalRun())
+        m_doorFloor = -1;
+    const int floor = m_doorFloor >= 0 ? m_doorFloor : nearestFloor();
     if (m_door >= 0.6 && !normalRun()) {
         m_boardingClock += dt;
         if (m_boardingClock >= 0.7) {
@@ -1111,6 +1307,7 @@ void Elevator::passengersAtFloor(double dt) {
             --m_boarding;
         }
         m_alighting = 0;
+        m_doorFloor = -1;
     }
     m_doorsWereOpen = m_door > 0;
 }
@@ -1141,8 +1338,14 @@ void Elevator::evaluateCoils(double dt) {
         m_relevelRun = false;
         m_wasRunning = false;
         m_landingFloor = -1;
+        m_landingStep = -1;
+        m_notches.clear();
+        m_notchRun = false;
+        m_homingWanted = false;
         return;
     }
+
+    m_runClock = dir != 0 ? m_runClock + dt : 0;
 
     // Call registration: each call relay holds itself in until its release
     // coil (answerAtFloor) opens the stick circuit.
@@ -1154,7 +1357,10 @@ void Elevator::evaluateCoils(double dt) {
     coil(OL, !m_overloadTripped);
     coil(GOV, !m_governorTripped);
     coil(INS, m_inspection);
-    const bool chain = m_stopSwitch && picked(OL) && picked(GOV) && !m_safetySwitchOpen;
+    // The phase relay holds in on a healthy line (with the fuses out, the
+    // whole controller is dead, above).
+    coil(PH, true);
+    const bool chain = m_stopSwitch && picked(OL) && picked(GOV) && !m_safetySwitchOpen && (!has(PH) || picked(PH));
     coil(SAF, chain && !finalLimit());
     coil(GS, m_door <= 0.0005);
     // The interlocks prove the hoistway door locked a moment after it closes,
@@ -1164,17 +1370,38 @@ void Elevator::evaluateCoils(double dt) {
     // Standing a little off a floor where a call is waiting (settled off it
     // after the last stop, say), the car is bound for that floor before any
     // other: it relevels, or makes a short run, and answers the call there.
+    const bool stepping = p.selector == SelectorKind::RelayLogic;
     {
         const double reach = has(RL) ? p.levelingZone : 0.5;
         if (!inspecting && dir == 0 && stopped && !run && m_landingFloor < 0 && m_door <= 0 && picked(SAF)
-            && std::abs(floorError) > tolerance && std::abs(floorError) < reach && callAt(floor))
+            && std::abs(floorError) > tolerance && std::abs(floorError) < reach
+            && callAt(stepping ? m_advancer : floor))
             m_landingFloor = floor;
     }
 
-    // Standing off a floor with nothing to do (after an emergency stop, or
-    // inspection), the car makes a correction run to the nearest floor.
-    if (!inspecting && dir == 0 && stopped && picked(SAF) && m_seekFloor < 0 && !m_homeCall && !anyCarCall()
-        && m_door <= 0 && std::abs(floorError) > (has(RL) ? p.levelingZone : tolerance)) {
+    if (stepping) {
+        // The all-relay car can't tell where it stands between landings:
+        // standing there with nowhere to go, it runs down to the bottom
+        // landing to have its stepper reset. Back from inspection, it can't
+        // trust its stepper at all.
+        const bool lost = !inspecting && dir == 0 && stopped && picked(SAF) && !picked(HR) && !picked(UP)
+                          && !picked(DP) && m_door <= 0 && std::abs(floorError) > p.levelingZone;
+        m_offFloor = lost ? m_offFloor + dt : 0;
+        if (m_offFloor > 2.0) {
+            m_homingWanted = true;
+            m_offFloor = 0;
+        }
+        if (inspecting && dir != 0)
+            m_inspectionMoved = true;
+        if (!inspecting && m_inspectionMoved) {
+            m_homingWanted = true;
+            m_inspectionMoved = false;
+        }
+    } else if (!inspecting && dir == 0 && stopped && picked(SAF) && m_seekFloor < 0 && !m_homeCall && !anyCarCall()
+               && m_door <= 0 && std::abs(floorError) > (has(RL) ? p.levelingZone : tolerance)) {
+        // Standing off a floor with nothing to do (after an emergency stop,
+        // or inspection), the car makes a correction run to the nearest
+        // floor.
         m_offFloor += dt;
         if (m_offFloor > 2.0)
             m_seekFloor = floor;
@@ -1187,13 +1414,24 @@ void Elevator::evaluateCoils(double dt) {
     for (int f = 0; f < p.floors && !hallDemand; ++f)
         hallDemand = callAt(f);
     const bool demand = anyCarCall() || m_homeCall || m_seekFloor >= 0 || hallDemand || dir != 0
-                        || m_openRequest || m_bank.coilOn(m_role[RL]) || (inspecting && m_inspectionRun != 0);
+                        || m_openRequest || m_bank.coilOn(m_role[RL]) || (inspecting && m_inspectionRun != 0)
+                        || m_homingWanted || m_bank.coilOn(m_role[HR]);
     m_idle = demand ? 0 : m_idle + dt;
     if (has(MG)) {
         coil(MG, chain && (demand || (picked(MG) && m_idle < 45.0)));
-        coil(GR, picked(MG) && m_mgSpeed > 0.92);
+        // Wye-delta: the wye contactor starts the set, the delta contactor's
+        // timer transfers it, and the wye drops out once delta is in.
+        coil(MGY, picked(MG) && !picked(MGD));
+        coil(MGD, picked(MG) && (picked(MGY) || picked(MGD)));
+        coil(GR, picked(MG) && m_mgSpeed > 0.92 && (!has(MGD) || picked(MGD)));
     }
     const bool ready = has(MG) ? picked(GR) : true;
+
+    // The calls above and below relays, through the chain of floor relay
+    // contacts each call's relay sits on: the floor relay in is the one the
+    // stepper picks up.
+    coil(CA, !inspecting && callsBeyond(m_advancer * H, 1));
+    coil(CB, !inspecting && callsBeyond(m_advancer * H, -1));
 
     // Direction preference: held while running, and while the lantern shows
     // the way the car will leave a stop; otherwise chosen from the calls,
@@ -1211,12 +1449,24 @@ void Elevator::evaluateCoils(double dt) {
         const double back = m_landingFloor * H - position;
         coil(UP, back > tolerance && !picked(DP));
         coil(DP, back < -tolerance && !picked(UP));
+    } else if (stepping && (picked(UP) || picked(DP)) && std::abs(floorError) > p.levelingZone) {
+        // Stopped between landings (by the stop switch, say), the all-relay
+        // car keeps the way it was going: it has no way to tell which side
+        // of its stepper's landing it stands.
+        coil(UP, picked(UP));
+        coil(DP, picked(DP));
+    } else if (has(HR) && picked(HR)) {
+        // On its way to have its stepper reset: down to the bottom landing,
+        // whatever is called.
+        coil(UP, false);
+        coil(DP, !picked(DTR) && !picked(UP));
     } else if ((m_landing || m_door > 0 || m_openRequest || m_landingFloor >= 0) && m_lantern != 0) {
         coil(UP, m_lantern > 0 && !picked(DP));
         coil(DP, m_lantern < 0 && !picked(UP));
     } else {
-        const bool above = callsBeyond(position, 1);
-        const bool below = callsBeyond(position, -1);
+        // The all-relay controller reads its calls above and below relays.
+        const bool above = has(CA) ? picked(CA) : callsBeyond(position, 1);
+        const bool below = has(CB) ? picked(CB) : callsBeyond(position, -1);
         bool up, down;
         if (picked(UP)) {
             up = above;
@@ -1236,6 +1486,12 @@ void Elevator::evaluateCoils(double dt) {
     // The floor selector: which floor the car is bound for next, and whether
     // it is slowing for it.
     bool slowing = false;
+    // The floor the car slows and levels for: the selector's, unless a
+    // terminal slowdown switch has taken over; and the floor the controller
+    // has it stopping at, which on the all-relay car is wherever its stepper
+    // says, right or not.
+    int target = m_advancer;
+    int believed = m_advancer;
     // The next floor ahead, counting a car standing within its stopping
     // tolerance of a floor as at that floor.
     const double margin = tolerance + 0.02;
@@ -1354,11 +1610,232 @@ void Elevator::evaluateCoils(double dt) {
         slowing = picked(SD);
         break;
     }
+    case SelectorKind::RelayLogic: {
+        // A stepping switch on the controller stands for the car: a wiper
+        // for each of its decks, on a ratchet that two magnets notch a
+        // landing up (SNU) or down (SND), one contact for every landing. Its
+        // floor deck picks up that landing's floor relay (1FL…), which
+        // lights the position indicator; its stop deck connects that
+        // landing's stop relays to the stopping relay.
+        //
+        // In the hoistway, a notching vane for each landing each way reaches
+        // a little further out than the slowdown distance, and every one of
+        // them is alike. As the car-top notching switch (UV going up, DV
+        // going down) meets one, the stepper notches a landing on, and while
+        // the switch is still on the vane a stop at the stepper's landing
+        // may be taken up. The stop is made at the landing the vane belongs
+        // to, wherever the stepper says that is: the slowdown begins at the
+        // slowdown distance (or at once, for a stop taken up late on the
+        // vane), and a leveling vane at the landing, read by the leveling
+        // switches, stops the car level. A car adjusted to slow down over
+        // more than a floor starts with the vanes of the floors just ahead
+        // already behind it: the stepper notches past them as the car
+        // starts, and may stop the car at any of them on a short run.
+        //
+        // Nothing tells the controller where the car really is. Should the
+        // stepper miss a notch, or take one twice, it stays out of step: the
+        // car stops at the wrong landings, answering the calls of the ones
+        // the stepper names, until it comes to the top or bottom landing,
+        // where a reset switch drives the stepper home. A car left standing
+        // between landings with nowhere to go, or back from inspection,
+        // can't trust its stepper at all: it runs down to the bottom landing
+        // to have it reset.
+        const double lead = notchingLead(), tail = notchingTail();
+        const int top = p.floors - 1;
+        // The stepper notches on normal and inspection runs alike; a relevel
+        // stays inside the leveling vane. The notching circuit runs through
+        // the direction preference, so a car stopping on its brake with its
+        // direction switches out (the stop switch opened, say) still
+        // notches for a vane it slides onto; one only creeping at a
+        // landing, its run over, doesn't.
+        const bool sliding = m_notchRun && dir == 0 && !m_landing && !stopped && preferred != 0
+                             && sign(m_speed) == preferred;
+        const int going = dir != 0 ? dir : sliding ? preferred : 0;
+        const bool notching = going != 0 && !m_relevelRun;
+        // The landing whose notching vane the car-top switch is on, this
+        // way; -1 off the vanes.
+        auto vaneAt = [&](int way) {
+            for (int f = way > 0 ? 1 : 0; f < (way > 0 ? p.floors : top); ++f) {
+                const double out = way * (f * H - position);
+                if (out <= S + lead && out >= S - tail)
+                    return f;
+            }
+            return -1;
+        };
+
+        // A run begins. From a landing, the car is bound for it until it
+        // meets a vane, and on a normal run the stepper first notches past
+        // the vanes already behind the car, as many as its slowdown distance
+        // covers. From between landings, it is bound for the landing the
+        // stepper last notched for, if the car is still short of it, or
+        // else for the next landing it comes to.
+        if (notching && !m_notchRun) {
+            m_notches.clear();
+            m_lastNotch = LastNotch::None;
+            m_notchVane = -1;
+            m_startWindow = false;
+            if (std::abs(floorError) < p.levelingZone) {
+                m_approach = floor;
+                if (run) {
+                    const int behind = std::max(0, int(std::floor((S - tail) / H - 1e-9)));
+                    const int room = going > 0 ? top - m_advancer : m_advancer;
+                    for (int j = 1; j <= std::min(behind, room); ++j)
+                        m_notches.push_back({std::clamp(floor + going * j, 0, top), false});
+                }
+            } else if (going * (m_approach * H - position) > margin) {
+                m_startWindow = true;
+            } else {
+                m_approach = nextFloor(position, going);
+            }
+        }
+        m_notchRun = notching;
+        if (!notching)
+            m_notches.clear();
+
+        // The stepper notches as each magnet's armature pulls in: for the
+        // next notch the run owes it, as the pawl allows; or, at a terminal
+        // landing, to be reset; or as a hand pulls it in.
+        const bool upPull = picked(SNU) && !m_upMagnet;
+        const bool downPull = picked(SND) && !m_downMagnet;
+        const bool resetting = resetDue();
+        m_upMagnet = picked(SNU);
+        m_downMagnet = picked(SND);
+        for (int way : {1, -1}) {
+            if (!(way > 0 ? upPull : downPull))
+                continue;
+            const int before = m_advancer;
+            const bool owed = notching && going == way && !m_notches.empty();
+            int steps = 1;
+            if (owed) {
+                if (m_slipNext == 0 && m_group.breakdowns() && chance(0.15 * breakdownRate()))
+                    m_slipNext = m_group.random(2) == 0 ? -1 : 1;
+                if (m_slipNext != 0)
+                    steps = m_slipNext > 0 ? 2 : 0;
+                m_slipNext = 0;
+            }
+            m_advancer = std::clamp(m_advancer + way * steps, 0, top);
+            if (owed) {
+                // The notch for a landing: the car is bound for it now, and
+                // the stepper should stand there.
+                const Notch notch = m_notches.front();
+                m_notches.erase(m_notches.begin());
+                m_approach = notch.landing;
+                m_stepError = m_advancer - notch.landing;
+                m_lastNotch = notch.vane ? LastNotch::Vane : LastNotch::Start;
+                m_notchVane = notch.vane ? notch.landing : -1;
+            } else if (resetting) {
+                m_stepError = m_advancer - (picked(UTR) ? top : 0);
+            } else {
+                m_stepError += m_advancer - before;
+            }
+        }
+
+        // The notching switch on its vane picks up its relay while the car
+        // runs its way, and the relay owes the stepper a notch for the vane,
+        // unless a stop has opened the notching circuit. A car stopped on a
+        // vane and started again has had its notch for it already: the
+        // notch is remembered until the switch leaves the vane.
+        coil(UV, notching && going > 0 && vaneAt(1) >= 0);
+        coil(DV, notching && going < 0 && vaneAt(-1) >= 0);
+        for (int way : {1, -1}) {
+            const int vane = vaneAt(way);
+            bool &met = way > 0 ? m_upVane : m_downVane;
+            if (vane < 0) {
+                met = false;
+            } else if (!met && picked(way > 0 ? UV : DV) && notching && going == way && !picked(ST)) {
+                m_notches.push_back({vane, true});
+                met = true;
+            }
+        }
+        const bool onVane = dir != 0 && picked(dir > 0 ? UV : DV);
+        for (int f = 0; f < p.floors; ++f) {
+            const bool car = m_bank.picked(m_carCall[f]) || f == m_seekFloor || (m_homeCall && f == 0);
+            for (int way : {1, -1})
+                m_bank.coil(stopRelay(f, way), !inspecting
+                            && (car || (m_group.hallCall(f, way) && !m_group.answeredByOther(m_index, f, way))));
+        }
+
+        // A stop at the stepper's landing can be taken up while the car is
+        // still short of the landing it is bound for: while the notching
+        // switch is still on the vane it notched for; as the car starts,
+        // for each landing the stepper notches past then; and starting
+        // short of the landing the stepper last notched for (back to one it
+        // ran past, say). The stepper's landing has a reason for a stop
+        // if its stop relay is in, if nothing lies beyond it, or if it is
+        // the terminal ahead; a car on its way to be reset takes none.
+        const int s = m_advancer;
+        const bool starting = m_runClock < 1.0;
+        const bool shortOf = dir != 0 && dir * (m_approach * H - position) > margin;
+        const bool window = run && shortOf
+                            && ((m_lastNotch == LastNotch::Vane && onVane && vaneAt(dir) == m_notchVane)
+                                || (starting && (m_lastNotch == LastNotch::Start
+                                                 || (m_lastNotch == LastNotch::None && m_startWindow))));
+        const bool reason = !picked(HR) && dir != 0
+                            && ((dir > 0 ? s >= top : s <= 0) || m_bank.picked(stopRelay(s, dir))
+                                || (m_landingFloor >= 0 && s == m_landingStep) || !callsBeyond(s * H, dir));
+        // A stop opens the notching circuit at once, so the stepper stays at
+        // the landing it found it for.
+        const bool stop = window && reason;
+        coil(ST, run && (picked(ST) || stop));
+        if (stop || picked(ST))
+            m_notches.clear();
+
+        // The terminal slowdown switches, open within most of a slowdown
+        // distance of the end of the hoistway: should the stepper not have
+        // slowed the car for the terminal landing by then, they slow it for
+        // the terminal landing, whatever the stepper says.
+        coil(UTS, position < topPosition() - 0.8 * S);
+        coil(DTS, position > 0.8 * S);
+        const bool terminalSwitch = dir != 0 && !picked(dir > 0 ? UTS : DTS);
+        // The reset switches, made with the car at the top or bottom
+        // landing: with the car standing there, the magnets drive the
+        // stepper home, each interrupting itself as it pulls in, and until
+        // it is home the car neither starts nor answers a call. (Running,
+        // the direction switches open the reset circuit, or it would undo
+        // the first notch of a run from a terminal landing.)
+        coil(UTR, position > topPosition() - p.levelingZone);
+        coil(DTR, position < p.levelingZone);
+        const bool resetUp = resetDue() && picked(UTR);
+        const bool resetDown = resetDue() && picked(DTR);
+        const bool owing = notching && !m_notches.empty() && !picked(ST) && !stop;
+        coil(SNU, (resetUp || (owing && going > 0)) && !picked(SNU));
+        coil(SND, (resetDown || (owing && going < 0)) && !picked(SND));
+        // The homing relay, once the car has been sent to have its stepper
+        // reset, holds itself in until the bottom reset switch has done it.
+        if (picked(HR) || (picked(DTR) && m_advancer == 0))
+            m_homingWanted = false;
+        coil(HR, !inspecting && (picked(HR) || m_homingWanted) && !(picked(DTR) && m_advancer == 0));
+
+        // The stop is made at the landing the car is bound for; past its
+        // terminal slowdown switch, at the terminal landing, unless the
+        // stepper has taken a stop (as it still may, starting inside the
+        // switch's reach).
+        target = run && terminalSwitch && !picked(ST) ? (dir > 0 ? top : 0) : m_approach;
+        believed = m_advancer;
+        coil(SD, run && (picked(SD) || (picked(ST) && passedSlowdown(target, dir)) || terminalSwitch));
+        // The slowdown steps, each sealed in once its vane is passed.
+        const double toGo = dir * (target * H - position);
+        auto step = [&](Role relay, double fraction) {
+            coil(relay, run && picked(SD) && (picked(relay) || toGo < fraction * S));
+        };
+        step(SV4, 0.88);
+        step(SV3, 0.75);
+        step(SV2, 0.62);
+        step(SV1, 0.50);
+        for (int f = 0; f < p.floors; ++f)
+            m_bank.coil(m_floorRelay[f], f == m_advancer);
+        // Standing level at a landing, the stepper is in step with the car
+        // or it isn't.
+        if (stopped && dir == 0 && atFloor)
+            m_stepError = m_advancer - floor;
+        slowing = picked(SD);
+        break;
+    }
     }
     m_wasRunning = run;
     m_slowing = run && slowing;
-    if (m_slowing && !wasSlowing)
-        m_lantern = lanternFor(m_advancer, dir);
+    if (m_slowing && !wasSlowing && !(has(HR) && picked(HR)))
+        m_lantern = lanternFor(believed, dir);
 
     // Releveling: standing in the leveling zone but off the sill by more than
     // the threshold, as when the ropes stretch under people stepping in.
@@ -1377,7 +1854,7 @@ void Elevator::evaluateCoils(double dt) {
     // (or releveling); the iron plate at the landing opens them inside the
     // dead zone.
     if (has(LU)) {
-        const double error = releveling ? floorError : m_advancer * H - position;
+        const double error = releveling ? floorError : target * H - position;
         const bool armed = (slowing && run) || releveling;
         coil(LU, armed && error > DeadZone && error < p.levelingZone);
         coil(LD, armed && error < -DeadZone && error > -p.levelingZone);
@@ -1390,12 +1867,13 @@ void Elevator::evaluateCoils(double dt) {
     // inspection the switches follow the car-top buttons and nothing else,
     // and may back the car off a final limit.
     const bool doorsProven = picked(GS) && picked(DL);
-    const double targetError = m_advancer * H - position;
+    const double targetError = target * H - position;
     const bool stopNow = run && slowing && dir * targetError < stopLead();
     if (stopNow && !m_landing) {
         m_landing = true;
         m_arrival = dir;
-        m_landingFloor = m_advancer;
+        m_landingFloor = target;
+        m_landingStep = believed;
     }
     // Run past that floor but still in its leveling zone, the car is brought
     // back by releveling rather than a run.
@@ -1415,8 +1893,11 @@ void Elevator::evaluateCoils(double dt) {
             return picked(SAF) && ready && doorsProven && !stopNow;
         }
         const bool relevel = releveling && picked(leveling) && picked(SAF) && ready && !picked(other);
+        // The all-relay car waits for its stepper to be reset, at a
+        // terminal landing.
         const bool start = picked(SAF) && ready && doorsProven && picked(preference) && !picked(other)
-                           && !m_openRequest && !m_landing && stopped && !releveling && !relevelsBack;
+                           && !m_openRequest && !m_landing && stopped && !releveling && !relevelsBack
+                           && !resetDue();
         return relevel || start;
     };
     const bool upCoil = direction(U, UP, LU, D, 1);
@@ -1439,13 +1920,29 @@ void Elevator::evaluateCoils(double dt) {
     if (has(A1)) {
         const double ramp = 0.8 * m_speedRated / m_ride.acceleration;
         const double scale = std::max(0.15, (ramp - 1.14 * fieldTimeConstant() + 0.1) / 2.1);
-        m_bank.relays()[m_role[A1]].pickup = 0.60 * scale;
-        m_bank.relays()[m_role[A2]].pickup = 0.70 * scale;
-        m_bank.relays()[m_role[A3]].pickup = 0.80 * scale;
+        // Five contactors share the same time to full speed as three.
+        const std::array<double, 5> times = has(A5) ? std::array<double, 5>{0.34, 0.38, 0.42, 0.46, 0.50}
+                                                    : std::array<double, 5>{0.60, 0.70, 0.80, 0, 0};
+        const std::array<Role, 5> steps{A1, A2, A3, A4, A5};
+        for (int i = 0; i < 5; ++i)
+            if (has(steps[i]))
+                m_bank.relays()[m_role[steps[i]]].pickup = times[i] * scale;
     }
-    coil(A1, run && picked(BK) && !(slowing && toGo < 0.50 * S));
-    coil(A2, run && picked(A1) && !(slowing && toGo < 0.75 * S));
-    coil(A3, run && picked(A2) && !slowing);
+    coil(RUN, picked(U) || picked(D));
+    coil(BKX, picked(BK));
+    coil(HS, run && picked(RUN) && !slowing);
+    if (has(A5)) {
+        // The all-relay controller's slowdown step relays drop them.
+        coil(A1, run && picked(BK) && !picked(SV1));
+        coil(A2, run && picked(A1) && !picked(SV2));
+        coil(A3, run && picked(A2) && !picked(SV3));
+        coil(A4, run && picked(A3) && !picked(SV4));
+        coil(A5, run && picked(A4) && picked(HS));
+    } else {
+        coil(A1, run && picked(BK) && !(slowing && toGo < 0.50 * S));
+        coil(A2, run && picked(A1) && !(slowing && toGo < 0.75 * S));
+        coil(A3, run && picked(A2) && !slowing);
+    }
     // The two-speed motor's winding contactors, interlocked. On inspection
     // the car runs on its slow winding.
     coil(FW, run && !picked(SD) && !picked(SW));
@@ -1463,14 +1960,20 @@ void Elevator::evaluateCoils(double dt) {
     // has crept out of the zone (its fuses out, say) forgets the request,
     // or it would never start again.
     const double reach = p.levelingZone > 0 ? p.levelingZone : tolerance;
-    m_outOfZone = m_openRequest && m_door <= 0 && std::abs(floorError) > reach && stopped && dir == 0 ? m_outOfZone + dt : 0;
+    m_outOfZone = m_openRequest && m_door < 1 && std::abs(floorError) > reach && stopped && dir == 0 ? m_outOfZone + dt : 0;
     if (m_outOfZone > 3) {
         m_openRequest = false;
         m_outOfZone = 0;
     }
     if (m_closeRequest && m_door <= 0)
         m_closeRequest = false;
-    coil(DO, m_openRequest && m_door < 1 && !run && !inspecting && std::abs(m_speed) < 0.1 && atFloor);
+    // The door zone relay: the car is within a landing's leveling zone,
+    // where its doors may open.
+    coil(DZ, std::abs(floorError) < p.levelingZone);
+    coil(DO, m_openRequest && m_door < 1 && !run && !inspecting && std::abs(m_speed) < 0.1 && atFloor
+                 && (!has(DZ) || picked(DZ)));
+    coil(DOL, m_door >= 1);
+    coil(PE, m_door > 0 && (m_alighting > 0 || m_boarding > 0));
     m_bank.relays()[m_role[DT]].pickup = m_dwell;
     // Doors shut but the lock contact not making: after a few seconds the
     // doors reopen, to wipe the contacts and try again.
@@ -1483,12 +1986,27 @@ void Elevator::evaluateCoils(double dt) {
         m_openRequest = true;
         m_closeRequest = false;
     }
-    coil(DT, m_door >= 1 && !m_openRequest && m_alighting == 0 && m_boarding == 0);
-    coil(DC, (picked(DT) || picked(DC) || m_closeRequest) && m_door > 0 && !m_openRequest);
+    if (has(PE))
+        coil(DT, picked(DOL) && !m_openRequest && !picked(PE));
+    else
+        coil(DT, m_door >= 1 && !m_openRequest && m_alighting == 0 && m_boarding == 0);
+    // Left part open with nothing to open them (the fuses gone as they
+    // moved, say), the doors close.
+    coil(DC, (picked(DT) || picked(DC) || m_closeRequest || (m_door < 1 && !picked(DO))) && m_door > 0
+                 && !m_openRequest);
     // The hall lantern goes out as the doors finish closing; a car still
     // coming back to the floor it stopped for keeps it lit.
     if (m_door <= 0 && !m_openRequest && !picked(DO) && !m_slowing && !m_landing && m_landingFloor < 0)
         m_lantern = 0;
+    // The all-relay controller lights each landing's lanterns through a
+    // relay of their own, at the landing its stepper stands at.
+    if (p.selector == SelectorKind::RelayLogic) {
+        const int lit = m_advancer;
+        for (int f = 0; f < p.floors; ++f) {
+            m_bank.coil(m_upLantern[f], m_lantern > 0 && f == lit);
+            m_bank.coil(m_downLantern[f], m_lantern < 0 && f == lit);
+        }
+    }
 }
 
 // Group
@@ -1510,7 +2028,7 @@ void Group::configure(int profile, int cars) {
 
 int Elevator::indicatorFloor() const {
     const Profile &p = m_profile;
-    if (p.selector == SelectorKind::HoistwayCams)
+    if (p.selector == SelectorKind::HoistwayCams || p.selector == SelectorKind::RelayLogic)
         return m_advancer;
     return std::clamp(int(std::lround(m_carriage / p.floorHeight)), 0, p.floors - 1);
 }
@@ -1676,7 +2194,7 @@ double Group::cost(int car, int floor, int direction) const {
     const Elevator &e = *m_cars[car];
     const double v = e.ratedSpeed();
     const double y = floor * profile().floorHeight;
-    const double here = e.position();
+    const double here = e.reportedPosition();
     const int way = e.preference();
     if (way == 0)
         return std::abs(y - here) / v + (e.door() > 0 ? 4 : 0);
@@ -1741,7 +2259,7 @@ void Group::supervise(double dt) {
     for (int c = 0; c < 2; ++c) {
         const Elevator &e = *m_cars[c];
         m_bank.coil(m_service[c], e.inService());
-        const bool atLobby = std::abs(e.position()) < 0.05 && e.direction() == 0 && !e.anyCarCall() && e.inService();
+        const bool atLobby = std::abs(e.reportedPosition()) < 0.05 && e.direction() == 0 && !e.anyCarCall() && e.inService();
         // One car parks at a time; car A has the lobby when both are there.
         const bool otherHasIt = c == 1 && (m_bank.picked(m_park[0]) || m_bank.coilOn(m_park[0]));
         m_bank.coil(m_park[c], atLobby && !otherHasIt);
@@ -1757,7 +2275,7 @@ void Group::supervise(double dt) {
     const bool lobbyKept = parked(0) || parked(1) || m_cars[0]->homeCall() || m_cars[1]->homeCall();
     for (int c = 0; c < 2; ++c) {
         Elevator &e = *m_cars[c];
-        if (lobbyKept || !e.idle() || e.nearestFloor() == 0 || !e.inService()) {
+        if (lobbyKept || !e.idle() || e.reportedFloor() == 0 || !e.inService()) {
             m_idleClock[c] = 0;
             continue;
         }
@@ -1822,6 +2340,11 @@ void Group::returnWaiting(int floor, int direction) {
     m_unpressed[floor][direction > 0 ? 0 : 1] = true;
 }
 
+void Group::deferWaiting(int floor, int direction) {
+    if (m_waiting[floor][direction > 0 ? 0 : 1] > 0)
+        m_unpressed[floor][direction > 0 ? 0 : 1] = true;
+}
+
 void Group::pressDeferred() {
     for (int f = 0; f < profile().floors; ++f) {
         for (int d = 0; d < 2; ++d) {
@@ -1840,7 +2363,8 @@ void Group::pressDeferred() {
 }
 
 bool Elevator::standingInService(int floor) const {
-    return direction() == 0 && std::abs(m_speed) < 0.01 && nearestFloor() == floor && !m_fusesBlown && picked(SAF)
+    const int at = m_profile.selector == SelectorKind::RelayLogic ? m_advancer : nearestFloor();
+    return direction() == 0 && std::abs(m_speed) < 0.01 && at == floor && !m_fusesBlown && picked(SAF)
            && !picked(INS);
 }
 

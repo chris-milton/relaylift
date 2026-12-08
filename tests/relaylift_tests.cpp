@@ -195,7 +195,7 @@ private slots:
     // On every machine the car runs to a car call, stops at the sill (as
     // closely as that machine could), opens its doors and cancels the call.
     void carCallRunsAndStops() {
-        for (int profile : {0, 1, 2}) {
+        for (int profile : {0, 1, 2, 3}) {
             for (int target : {1, 2, 5}) {
                 Group g;
                 g.configure(profile, 1);
@@ -212,7 +212,7 @@ private slots:
     }
 
     void downRunStopsToo() {
-        for (int profile : {0, 1, 2}) {
+        for (int profile : {0, 1, 2, 3}) {
             Group g;
             g.configure(profile, 1);
             Elevator &e = g.car(0);
@@ -291,6 +291,304 @@ private slots:
         QVERIFY(slowWinding);
     }
 
+    // The all-relay car: a stepping switch on the controller in place of a
+    // selector machine, and a relay for everything else. The MG set starts
+    // wye then delta before the generator is ready; the stepper notches a
+    // floor at a time, each notch made as the car-top switch meets that
+    // floor's notching vane, and picks up each floor relay in turn; the stop
+    // relay of the floor with the call picks up the stopping relay; the
+    // slowdown step relays drop the five accelerating contactors in reverse
+    // order; and the landing's lantern lights through its own relay.
+    void relaysDoTheSelectorsWork() {
+        Group g;
+        g.configure(3, 1);
+        Elevator &e = g.car(0);
+        const int top = g.profile().floors - 1;
+        const double H = g.profile().floorHeight;
+        for (Elevator::Role role : {Elevator::PH, Elevator::MGY, Elevator::MGD, Elevator::RUN, Elevator::BKX,
+                                    Elevator::HS, Elevator::A4, Elevator::A5, Elevator::UV, Elevator::DV,
+                                    Elevator::SNU, Elevator::SND, Elevator::UTR, Elevator::DTR, Elevator::HR,
+                                    Elevator::SV1, Elevator::SV4, Elevator::CA, Elevator::CB, Elevator::UTS,
+                                    Elevator::DTS, Elevator::DZ, Elevator::DOL, Elevator::PE, Elevator::LU,
+                                    Elevator::RL})
+            QVERIFY(e.has(role));
+        QVERIFY(!e.has(Elevator::AM));
+        // As the README counts them: 118 at 12 floors, and 166 at 20.
+        QCOMPARE(int(e.bank().relays().size()), 118);
+        {
+            Group twenty;
+            twenty.configure(3, 1);
+            twenty.setFloors(20);
+            QCOMPARE(int(twenty.car(0).bank().relays().size()), 166);
+        }
+        // Far more relays than any machine with a selector.
+        for (int other = 0; other < 3; ++other) {
+            Group o;
+            o.configure(other, 1);
+            o.setFloors(g.profile().floors);
+            QVERIFY(e.bank().relays().size() > 2 * o.car(0).bank().relays().size());
+        }
+        QVERIFY(e.stopRelay(0, -1) < 0 && e.stopRelay(top, 1) < 0);
+        QVERIFY(e.lanternRelay(0, -1) < 0 && e.lanternRelay(top, 1) < 0);
+        // Standing at the bottom landing, its terminal slowdown switch is
+        // open and its reset switch made, with the stepper home.
+        QVERIFY(e.picked(Elevator::PH) && e.picked(Elevator::UTS) && !e.picked(Elevator::DTS) && e.picked(Elevator::DZ));
+        QVERIFY(e.picked(Elevator::DTR) && !e.picked(Elevator::UTR) && !e.picked(Elevator::HR));
+        QCOMPARE(e.advancerFloor(), 0);
+
+        g.registerHallCall(5, 1);
+        QList<int> floors;
+        QList<double> notches;
+        QStringList order;
+        bool wyeFirst = false, lanternLit = false;
+        runUntil(g, [&] {
+            for (const auto &event : g.takeEvents()) {
+                if (event.bank != 1)
+                    continue;
+                const auto &relay = e.bank().relays()[event.relay];
+                const std::string &n = relay.name;
+                if (event.picked && relay.group == Floors && n.size() > 2 && n.substr(n.size() - 2) == "FL")
+                    floors << relay.floor;
+                if (event.picked && n == "GR")
+                    wyeFirst = e.picked(Elevator::MGD);
+                if (event.picked && n == "SNU")
+                    notches << e.position();
+                if (!event.picked && (n == "1A" || n == "2A" || n == "3A" || n == "4A" || n == "5A"))
+                    order << QString::fromStdString(n);
+                if (event.picked && n == "6UL")
+                    lanternLit = true;
+            }
+            return e.door() >= 1;
+        }, 60);
+        QVERIFY(wyeFirst);
+        QCOMPARE(floors, (QList<int>{1, 2, 3, 4, 5}));
+        // One notch a floor, each as the switch met that floor's vane.
+        QCOMPARE(notches.size(), 5);
+        for (int k = 0; k < notches.size(); ++k) {
+            const double out = (k + 1) * H - notches[k];
+            QVERIFY2(out < e.slowdownDistance() + e.notchingLead() && out > e.slowdownDistance() - e.notchingTail(),
+                     qPrintable(QString("notch %1 at %2 m from its landing").arg(k + 1).arg(out)));
+        }
+        QCOMPARE(order, (QStringList{"5A", "4A", "3A", "2A", "1A"}));
+        QVERIFY(lanternLit);
+        QCOMPARE(e.nearestFloor(), 5);
+        QCOMPARE(e.indicatorFloor(), 5);
+        QCOMPARE(e.stepperError(), 0);
+        QVERIFY(!e.brokenDown() && !e.picked(Elevator::UTR) && !e.picked(Elevator::DTR));
+    }
+
+    // Every notching vane is alike, so nothing tells the controller its
+    // stepper is out of step. A hand pulling in the up magnet at a landing
+    // puts the stepper a landing ahead of the car, and nothing puts it right
+    // there: the car stops a landing short of its call, answering it there,
+    // with the indicator showing the landing above. Sent to the bottom
+    // landing, it is stopped there by the terminal slowdown switch, though
+    // the stepper says it is a landing up, and the reset switch drives the
+    // stepper home before the car answers the call.
+    void stepperOutOfStepGoesUnnoticed() {
+        Group g;
+        g.configure(3, 1);
+        Elevator &e = g.car(0);
+        e.registerCarCall(3);
+        QVERIFY(runUntil(g, [&] { return e.door() >= 1; }, 60));
+        QVERIFY(runUntil(g, [&] { return e.door() <= 0 && e.preference() == 0; }, 30));
+        e.bank().force(e.role(Elevator::SNU), 1);
+        QVERIFY(runUntil(g, [&] { return e.advancerFloor() == 4; }, 0.2));
+        e.bank().force(e.role(Elevator::SNU), 0);
+        runUntil(g, [] { return false; }, 2);
+        QCOMPARE(e.advancerFloor(), 4);
+        QCOMPARE(e.indicatorFloor(), 4);
+        QCOMPARE(e.nearestFloor(), 3);
+        QCOMPARE(e.stepperError(), 1);
+        QVERIFY(e.brokenDown());
+        QCOMPARE(e.reportedFloor(), 4);
+
+        e.registerCarCall(6);
+        QVERIFY(runUntil(g, [&] { return e.door() >= 1; }, 60));
+        QCOMPARE(e.nearestFloor(), 5);
+        QCOMPARE(e.indicatorFloor(), 6);
+        QVERIFY(!e.carCall(6));
+        QCOMPARE(e.stepperError(), 1);
+        QVERIFY(runUntil(g, [&] { return e.door() <= 0; }, 30));
+
+        e.registerCarCall(0);
+        bool reset = false;
+        QVERIFY(runUntil(g, [&] {
+            reset = reset || (e.stepperResetting() && e.nearestFloor() == 0 && e.advancerFloor() == 1);
+            return e.door() >= 1;
+        }, 90));
+        QVERIFY(reset);
+        QCOMPARE(e.nearestFloor(), 0);
+        QCOMPARE(e.indicatorFloor(), 0);
+        QCOMPARE(e.stepperError(), 0);
+        QVERIFY(!e.brokenDown());
+    }
+
+    // A worn pawl slips a tooth: the stepper misses its notch for the second
+    // landing and falls a landing behind the car, which goes a landing past
+    // its call, until the mechanic sets the stepper by hand. Notched twice,
+    // the stepper gets a landing ahead and the car stops a landing short of
+    // the top, taking itself for there, until a run down to the bottom
+    // landing resets it.
+    void slippingStepperMissesItsLanding() {
+        {
+            Group g;
+            g.configure(3, 1);
+            Elevator &e = g.car(0);
+            e.fail(Elevator::Fault::StepperSlip);
+            e.registerCarCall(4);
+            QVERIFY(runUntil(g, [&] { return e.door() >= 1; }, 60));
+            QCOMPARE(e.nearestFloor(), 5);
+            QCOMPARE(e.indicatorFloor(), 4);
+            QCOMPARE(e.stepperError(), -1);
+            QVERIFY(e.brokenDown());
+            QVERIFY(e.repair(Elevator::Fault::StepperSlip));
+            QCOMPARE(e.indicatorFloor(), 5);
+            QCOMPARE(e.stepperError(), 0);
+            QVERIFY(!e.brokenDown());
+            QVERIFY(!e.repair(Elevator::Fault::StepperSlip));
+        }
+        {
+            Group g;
+            g.configure(3, 1);
+            Elevator &e = g.car(0);
+            const int top = g.profile().floors - 1;
+            e.fail(Elevator::Fault::StepperSlip, 1);
+            e.registerCarCall(top);
+            QVERIFY(runUntil(g, [&] { return e.door() >= 1; }, 90));
+            QCOMPARE(e.nearestFloor(), top - 1);
+            QCOMPARE(e.indicatorFloor(), top);
+            QVERIFY(!e.stepperResetting());
+            QVERIFY(runUntil(g, [&] { return e.door() <= 0; }, 30));
+            e.registerCarCall(0);
+            QVERIFY(runUntil(g, [&] { return e.door() >= 1; }, 90));
+            QCOMPARE(e.nearestFloor(), 0);
+            QCOMPARE(e.indicatorFloor(), 0);
+            QCOMPARE(e.stepperError(), 0);
+        }
+    }
+
+    // With its notching switch's relay wedged out, the stepper can't notch
+    // going up and the car passes its call: the terminal slowdown switch
+    // stops it at the top landing, the reset switch there drives the
+    // stepper up to it, and the car comes back down for the call.
+    void stepperIsResetAtTheTop() {
+        Group g;
+        g.configure(3, 1);
+        Elevator &e = g.car(0);
+        const int top = g.profile().floors - 1;
+        e.bank().force(e.role(Elevator::UV), -1);
+        e.registerCarCall(5);
+        bool atTheTop = false;
+        QVERIFY(runUntil(g, [&] {
+            atTheTop = atTheTop || (e.nearestFloor() == top && e.direction() == 0 && e.advancerFloor() == top);
+            return e.door() >= 1;
+        }, 120));
+        QVERIFY(atTheTop);
+        QCOMPARE(e.nearestFloor(), 5);
+        QCOMPARE(e.indicatorFloor(), 5);
+    }
+
+    // Moved on inspection, the car can't trust its stepper: back in service,
+    // its homing relay takes it down to the bottom landing, answering
+    // nothing on the way and out of the group's service, to have the stepper
+    // reset; then it answers its calls. Left standing between landings with
+    // nowhere to go, it does the same.
+    void carHomesToResetItsStepper() {
+        Group g;
+        g.configure(3, 2);
+        Elevator &e = g.car(0);
+        const double H = g.profile().floorHeight;
+        e.registerCarCall(4);
+        QVERIFY(runUntil(g, [&] { return e.door() >= 1; }, 60));
+        QVERIFY(runUntil(g, [&] { return e.door() <= 0 && e.preference() == 0; }, 30));
+        e.setInspection(true);
+        e.setInspectionRun(1);
+        QVERIFY(runUntil(g, [&] { return e.position() > 4 * H + 1.5; }, 30));
+        e.setInspectionRun(0);
+        QVERIFY(runUntil(g, [&] { return e.direction() == 0; }, 5));
+        e.setInspection(false);
+        QVERIFY(runUntil(g, [&] { return e.homing(); }, 2));
+        QVERIFY(!e.inService());
+        e.registerCarCall(2);
+        g.registerHallCall(3, -1);
+        bool started = false, stopped = false;
+        QVERIFY(runUntil(g, [&] {
+            started = started || e.direction() != 0;
+            stopped = stopped || (started && e.direction() == 0 && e.nearestFloor() > 0);
+            return e.nearestFloor() == 0 && e.direction() == 0 && !e.homing();
+        }, 90));
+        QVERIFY(started && !stopped);
+        QCOMPARE(e.advancerFloor(), 0);
+        QVERIFY(e.carCall(2));
+        QVERIFY(runUntil(g, [&] { return e.nearestFloor() == 2 && e.door() >= 1; }, 60));
+        QCOMPARE(e.indicatorFloor(), 2);
+        QVERIFY(runUntil(g, [&] { return !g.hallDown(3); }, 120));
+
+        // Stopped between landings with no call, then left alone.
+        e.registerCarCall(6);
+        QVERIFY(runUntil(g, [&] { return e.position() > 5 * H && e.normalRun(); }, 60));
+        e.setStopSwitch(false);
+        QVERIFY(runUntil(g, [&] { return e.direction() == 0 && std::abs(e.carSpeed()) < 0.001; }, 10));
+        e.setStopSwitch(true);
+        QVERIFY(runUntil(g, [&] { return e.door() >= 1; }, 60));
+        QCOMPARE(e.nearestFloor(), 6);
+        QCOMPARE(e.indicatorFloor(), 6);
+    }
+
+    // A car adjusted to slow down over more than a floor still stops at the
+    // next floor up: the stepper notches past the vanes already behind the
+    // car as it starts, and takes up the stop on its way past.
+    void stepperCatchesUpOnAShortRun() {
+        Group g;
+        g.configure(3, 1);
+        g.setRatedSpeed(g.profile().maxSpeed);
+        Elevator &e = g.car(0);
+        const double H = g.profile().floorHeight;
+        runUntil(g, [] { return false; }, 0.1);
+        QVERIFY(e.slowdownDistance() + e.notchingLead() > H);
+        for (int target : {1, 3, 2}) {
+            e.registerCarCall(target);
+            QVERIFY(runUntil(g, [&] { return e.door() >= 1; }, 60));
+            QCOMPARE(e.nearestFloor(), target);
+            QVERIFY(std::abs(e.position() - target * H) < e.atFloorTolerance());
+            QCOMPARE(e.indicatorFloor(), target);
+            runUntil(g, [&] { return e.door() <= 0; }, 30);
+        }
+    }
+
+    // A hand on a floor's stop relay: held in, the car stops at that floor
+    // with no call there; wedged out, it runs by a call there, and answers
+    // it once the hand is off.
+    void handOnAStopRelay() {
+        {
+            Group g;
+            g.configure(3, 1);
+            Elevator &e = g.car(0);
+            e.bank().force(e.stopRelay(3, 1), 1);
+            e.registerCarCall(7);
+            QVERIFY(runUntil(g, [&] { return e.direction() == 0 && e.position() > 1; }, 60));
+            QCOMPARE(e.nearestFloor(), 3);
+        }
+        {
+            Group g;
+            g.configure(3, 1);
+            Elevator &e = g.car(0);
+            const double H = g.profile().floorHeight;
+            e.bank().force(e.stopRelay(3, 1), -1);
+            g.registerHallCall(3, 1);
+            e.registerCarCall(7);
+            bool ranBy = false;
+            QVERIFY(runUntil(g, [&] {
+                ranBy = ranBy || (e.position() > 3.5 * H && g.hallUp(3));
+                return e.nearestFloor() == 7 && e.door() >= 1;
+            }, 90));
+            QVERIFY(ranBy);
+            e.bank().release();
+            QVERIFY(runUntil(g, [&] { return !g.hallUp(3); }, 120));
+        }
+    }
+
     // Going up, the car stops for an up call on the way and passes a down
     // call, then answers the down call on the way back.
     void selectiveCollective() {
@@ -316,7 +614,7 @@ private slots:
     // stands there, so its doors close and it leaves rather than reopening
     // for them over and over.
     void fullCarClosesItsDoorsAndLeaves() {
-        for (int profile : {0, 2}) {
+        for (int profile : {0, 2, 3}) {
             Group g;
             g.configure(profile, 1);
             g.setPassengers(true);
@@ -361,7 +659,7 @@ private slots:
     void wearLeavesTheCarOffTheFloorAndItRelevels() {
         struct Case { const char *what; double brake, wear, load; };
         for (const Case c : {Case{"brake", 1.0, 0.0, 1.0}, Case{"gearing", 0.0, 1.0, 0.0}}) {
-            for (int profile : {0, 1}) {
+            for (int profile : {0, 1, 3}) {
                 Group g;
                 g.configure(profile, 1);
                 Elevator &e = g.car(0);
@@ -396,9 +694,10 @@ private slots:
     // deceleration on worn gear, with a worn brake) stops, comes back, and
     // opens there, rather than carrying on to the next call.
     void overshootReturnsToItsFloor() {
+        for (int profile : {0, 3})
         for (int from : {0, 7}) {
             Group g;
-            g.configure(0, 1);
+            g.configure(profile, 1);
             g.setRide({MaxRate, MaxRate, MaxJerk});
             Elevator &e = g.car(0);
             const double H = g.profile().floorHeight;
@@ -430,7 +729,7 @@ private slots:
     // other car has just answered (the odd one is a car whose plans changed
     // after it set off).
     void twoCarsDontAnswerTheSameCall() {
-        for (int profile : {0, 1, 2}) {
+        for (int profile : {0, 1, 2, 3}) {
             std::mt19937 random(5);
             auto between = [&](double a, double b) { return std::uniform_real_distribution<double>(a, b)(random); };
             Group g;
@@ -497,17 +796,17 @@ private slots:
         }
     }
 
-    // However the Otis is set up and worn (its speed, ride, load, brake,
-    // gearing and ropes all at random), a car that comes to rest off a floor
-    // where a car call waits answers it there before going anywhere else;
-    // and it never runs through a floor it owed a stop.
-    void otisNeverSkipsAFloorWhenMisleveled() {
+    // However the Otis or the all-relay car is set up and worn (its speed,
+    // ride, load, brake, gearing and ropes all at random), a car that comes
+    // to rest off a floor where a car call waits answers it there before
+    // going anywhere else; and it never runs through a floor it owed a stop.
+    void neverSkipsAFloorWhenMisleveled() {
         std::mt19937 random(11);
         auto between = [&](double a, double b) { return std::uniform_real_distribution<double>(a, b)(random); };
         QStringList bad;
-        for (int trial = 0; trial < 30; ++trial) {
+        for (int trial = 0; trial < 60; ++trial) {
             Group g;
-            g.configure(0, 1);
+            g.configure(trial < 30 ? 0 : 3, 1);
             Elevator &e = g.car(0);
             const double H = g.profile().floorHeight;
             g.setRatedSpeed(between(g.profile().minSpeed, g.profile().maxSpeed));
@@ -544,6 +843,8 @@ private slots:
                         owed[f] = 0;
                     }
                 }
+                if (e.stepperError() != 0)
+                    bad << QString("trial %1 stepper %2 out at %3 s").arg(trial).arg(e.stepperError()).arg(g.time());
                 last = e.position();
                 if (d == 0 && std::abs(e.speed()) < 1e-3 && e.door() <= 0) {
                     const int f = e.nearestFloor();
@@ -567,7 +868,7 @@ private slots:
     // runs and long ones, up and down.
     void rideSettingsStopLevel() {
         QStringList bad;
-        for (int profile = 0; profile < 3; ++profile)
+        for (int profile = 0; profile < 4; ++profile)
             for (int corner = 0; corner < 8; ++corner) {
                 const Ride ride{corner & 1 ? MaxRate : MinRate, corner & 2 ? MaxRate : MinRate, corner & 4 ? MaxJerk : MinJerk};
                 Group g;
@@ -617,7 +918,7 @@ private slots:
 
     // A gentler setting takes longer over the same run, on every drive.
     void gentlerRideTakesLonger() {
-        for (int profile = 0; profile < 3; ++profile) {
+        for (int profile = 0; profile < 4; ++profile) {
             double took[2];
             for (int k = 0; k < 2; ++k) {
                 Group g;
@@ -665,7 +966,7 @@ private slots:
         g.configure(0, 1);
         Elevator &e = g.car(0);
         e.fail(Elevator::Fault::BurntCoil, e.role(Elevator::A3));
-        QCOMPARE(e.burntRelay(), e.role(Elevator::A3));
+        QCOMPARE(e.burntRelays(), std::vector<int>{e.role(Elevator::A3)});
         e.registerCarCall(7);
         double fastest = 0;
         QVERIFY(runUntil(g, [&] {
@@ -675,14 +976,43 @@ private slots:
         QVERIFY2(fastest < 0.8 * e.ratedSpeed(), qPrintable(QString::number(fastest)));
         QVERIFY(e.bank().coilOn(e.role(Elevator::A3)) || !e.picked(Elevator::A3));
 
+        // A second coil goes, the first still out.
         e.fail(Elevator::Fault::BurntCoil, e.carCallRelay(2));
-        QVERIFY(!e.bank().relays()[e.role(Elevator::A3)].burnt);
+        QVERIFY(e.bank().relays()[e.role(Elevator::A3)].burnt);
+        QCOMPARE(int(e.burntRelays().size()), 2);
         e.registerCarCall(2);
         g.advance(20);
         QVERIFY(!e.carCall(2));
         QCOMPARE(e.nearestFloor(), 7);
         QVERIFY(e.repair());
+        QVERIFY(e.burntRelays().empty() && !e.bank().relays()[e.role(Elevator::A3)].burnt);
         QVERIFY(runUntil(g, [&] { return e.nearestFloor() == 2 && e.door() >= 1; }, 60));
+    }
+
+    // Faults come on top of each other, and the mechanic can see to each
+    // alone: a burnt coil and a dragging brake together, the coil replaced
+    // and the brake left; the brake adjusted at the next visit.
+    void faultsComeTogether() {
+        Group g;
+        g.configure(3, 1);
+        Elevator &e = g.car(0);
+        e.fail(Elevator::Fault::BurntCoil, e.role(Elevator::A4));
+        e.fail(Elevator::Fault::BurntCoil, e.role(Elevator::A5));
+        e.fail(Elevator::Fault::BrakeDrag);
+        e.fail(Elevator::Fault::DoorLock);
+        QCOMPARE(int(e.burntRelays().size()), 2);
+        QVERIFY(e.brakeDragging() && e.doorLockFault());
+        QVERIFY(e.repair(Elevator::Fault::BurntCoil, e.role(Elevator::A4)));
+        QVERIFY(!e.repair(Elevator::Fault::BurntCoil, e.role(Elevator::A4)));
+        QCOMPARE(e.burntRelays(), std::vector<int>{e.role(Elevator::A5)});
+        QVERIFY(e.repair(Elevator::Fault::DoorLock));
+        QVERIFY(e.brokenDown());
+        e.registerCarCall(5);
+        QVERIFY(runUntil(g, [&] { return e.door() >= 1; }, 90));
+        QCOMPARE(e.nearestFloor(), 5);
+        QVERIFY(e.repair());
+        QVERIFY(!e.brokenDown() && !e.brakeDragging() && e.burntRelays().empty());
+        QVERIFY(!e.repair());
     }
 
     // A brake that doesn't lift clear drags: lifting a loaded car, the motor
@@ -715,7 +1045,7 @@ private slots:
     // did, but nothing worse than the faults themselves. A mechanic who
     // comes every two minutes keeps both cars going.
     void randomBreakdownsUnderTraffic() {
-        for (int profile : {0, 1, 2}) {
+        for (int profile : {0, 1, 2, 3}) {
             Group g;
             g.configure(profile, 2);
             g.setPassengers(true);
@@ -808,7 +1138,7 @@ private slots:
     // adjusted to, light or loaded, up and down.
     void stopsLevelAtEverySpeed() {
         QStringList bad;
-        for (int profile = 0; profile < 3; ++profile) {
+        for (int profile = 0; profile < 4; ++profile) {
             const Profile &p = profiles()[profile];
             for (double v : {p.minSpeed, p.contractSpeed, p.maxSpeed}) {
                 for (double share : {0.0, 0.5, 1.0}) {
@@ -842,7 +1172,7 @@ private slots:
     // slowdown point (unless the other car is stopping there for it), and
     // no call waits forever.
     void neverMissesACall() {
-        for (int profile = 0; profile < 3; ++profile) {
+        for (int profile = 0; profile < 4; ++profile) {
             for (int cars = 1; cars <= 2; ++cars) {
                 Group g;
                 g.configure(profile, cars);
@@ -890,6 +1220,9 @@ private slots:
                                 owed[c][f] = 0;
                             }
                         }
+                        // With nothing failing, the stepper never loses its place.
+                        if (e.stepperError() != 0 && misses.size() < 5)
+                            misses << QString("%1 car %2 stepper %3 out at %4 s").arg(QString::fromStdString(p.id)).arg(c).arg(e.stepperError()).arg(g.time(), 0, 'f', 1);
                         last[c] = now;
                     }
                     // How long any call has waited.
@@ -908,7 +1241,9 @@ private slots:
                     return false;
                 }, 900);
                 QVERIFY2(misses.isEmpty(), qPrintable(misses.join("; ")));
-                QVERIFY2(longest < 150, qPrintable(QString("%1 %2 cars: a call waited %3 s, %4").arg(QString::fromStdString(p.id)).arg(cars).arg(longest).arg(worst)));
+                // A single car takes longer to come round a taller building.
+                const double patience = std::max(150.0, 20.0 * (p.floors - 2));
+                QVERIFY2(longest < patience, qPrintable(QString("%1 %2 cars: a call waited %3 s, %4").arg(QString::fromStdString(p.id)).arg(cars).arg(longest).arg(worst)));
             }
         }
     }
@@ -1080,7 +1415,7 @@ private slots:
     // the cars still answer every floor and stop level at the terminals, and
     // another machine comes with its own floors.
     void floorCountIsAdjustable() {
-        for (int profile : {0, 1, 2}) {
+        for (int profile : {0, 1, 2, 3}) {
             for (int floors : {MinFloors, 3, MaxFloors}) {
                 Group g;
                 g.configure(profile, 1);
@@ -1112,7 +1447,7 @@ private slots:
     // steps through the floors one at a time, however fast the car runs,
     // however far the advancer leads, and on inspection.
     void indicatorNeverSkipsFloors() {
-        for (int profile : {0, 1, 2}) {
+        for (int profile : {0, 1, 2, 3}) {
             Group g;
             g.configure(profile, 2);
             g.setFloors(MaxFloors);
@@ -1173,7 +1508,7 @@ private slots:
     }
 
     void overloadedCarAlwaysTries() {
-        for (int profile : {0, 1, 2}) {
+        for (int profile : {0, 1, 2, 3}) {
             for (double over : {2.0, 2.5}) {
                 Group g;
                 g.configure(profile, 1);
@@ -1288,7 +1623,7 @@ private slots:
     // On inspection the car buttons are dead, the doors stay shut, and the
     // car moves at inspection speed only while a button is held.
     void inspectionRunsOnlyWhileHeld() {
-        for (int profile = 0; profile < 3; ++profile) {
+        for (int profile = 0; profile < 4; ++profile) {
             Group g;
             g.configure(profile, 1);
             Elevator &e = g.car(0);
@@ -1741,6 +2076,48 @@ private slots:
         QTest::keyClick(window, Qt::Key_M);
         QCOMPARE(backend.profileId(), QString("ac"));
         QTRY_VERIFY(item(window->contentItem(), "carTopSwitch"));
+        // The all-relay car: a stepping switch for a selector, with the
+        // reset and homing relays beside it, and a row of relays at every
+        // landing. A click on any of them puts a hand on it: with the homing
+        // relay held in, the car stands at the bottom landing, where its
+        // stepper is home, and won't leave for a call until it is let go.
+        QTest::keyClick(window, Qt::Key_M);
+        QCOMPARE(backend.profileId(), QString("relay"));
+        QTRY_VERIFY(item(window->contentItem(), "stepper"));
+        QTRY_VERIFY(item(window->contentItem(), "wiper"));
+        QTRY_VERIFY(item(window->contentItem(), "carInductors"));
+        QTRY_VERIFY(item(window->contentItem(), "floorRelays11"));
+        {
+            const Elevator &e = backend.group().car(0);
+            QQuickItem *relays = item(window->contentItem(), "stepperRelays");
+            QVERIFY(relays);
+            QList<QQuickItem *> cards;
+            QStringList names;
+            for (QQuickItem *card : relays->childItems())
+                if (card->property("name").isValid()) {
+                    cards << card;
+                    names << card->property("name").toString();
+                }
+            QCOMPARE(names, QStringList({"UTR", "DTR", "HR"}));
+            QQuickItem *hr = cards.last();
+            QTest::mouseClick(window, Qt::LeftButton, {}, hr->mapToScene(QPointF(hr->width() / 2, hr->height() / 2)).toPoint());
+            QTRY_COMPARE(e.bank().relays()[e.role(Elevator::HR)].forced, 1);
+            QTest::keyClick(window, Qt::Key_5);
+            QTRY_VERIFY_WITH_TIMEOUT(e.carCall(4) && e.picked(Elevator::GR), 15000);
+            QTest::qWait(600);
+            QCOMPARE(e.direction(), 0);
+            backend.releaseRelays();
+            QTRY_COMPARE(e.direction(), 1);
+        }
+        {
+            QQuickItem *row = item(window->contentItem(), "floorRelays3");
+            QVERIFY(row && !row->childItems().isEmpty());
+            QQuickItem *fl = row->childItems().first();
+            QTest::mouseClick(window, Qt::LeftButton, {}, fl->mapToScene(QPointF(fl->width() / 2, fl->height() / 2)).toPoint());
+            const Elevator &e = backend.group().car(0);
+            QTRY_COMPARE(e.bank().relays()[e.floorRelay(3)].forced, 1);
+            backend.releaseRelays();
+        }
         QTest::keyClick(window, Qt::Key_M);
         QCOMPARE(backend.profileId(), QString("otis"));
         QTRY_VERIFY(item(window->contentItem(), "advancer"));
@@ -1834,11 +2211,26 @@ private slots:
         QVERIFY(backend.breakdowns());
         QTest::keyClick(window, Qt::Key_B);
         QVERIFY(!backend.breakdowns());
-        backend.group().car(0).fail(Elevator::Fault::BrakeDrag);
-        backend.advance(0.1);
-        QTRY_COMPARE(backend.faults().size(), 1);
-        QTest::keyClick(window, Qt::Key_K);
-        QTRY_COMPARE(backend.faults().size(), 0);
+        // Breakdowns come together, each on its own line in the machine
+        // room with its own remedy; K sees to them all.
+        {
+            Elevator &e = backend.group().car(0);
+            QVERIFY(item(window->contentItem(), "breakdown0"));
+            QVERIFY(!item(window->contentItem(), "breakdown1"));
+            e.fail(Elevator::Fault::BrakeDrag);
+            e.fail(Elevator::Fault::BurntCoil, e.role(Elevator::A2));
+            backend.advance(0.1);
+            QTRY_COMPARE(backend.faults().size(), 2);
+            QTRY_VERIFY(item(window->contentItem(), "breakdown1"));
+            QQuickItem *replace = item(window->contentItem(), "repair0");
+            QVERIFY(replace && replace->isVisible());
+            QTest::mouseClick(window, Qt::LeftButton, {}, replace->mapToScene(QPointF(replace->width() / 2, replace->height() / 2)).toPoint());
+            QTRY_COMPARE(backend.faults().size(), 1);
+            QVERIFY(e.burntRelays().empty() && e.brakeDragging());
+            QTest::keyClick(window, Qt::Key_K);
+            QTRY_COMPARE(backend.faults().size(), 0);
+            QVERIFY(!e.brakeDragging());
+        }
 
         // Acceleration, deceleration and jerk, from the keyboard, with the
         // sliders following.

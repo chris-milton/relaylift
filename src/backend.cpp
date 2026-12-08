@@ -21,6 +21,8 @@ const char *groupName(RelayGroup group) {
     case Calls: return "calls";
     case Supervisory: return "supervisory";
     case Dispatch: return "dispatch";
+    case Floors: return "floors";
+    case Stepper: return "stepper";
     }
     return "";
 }
@@ -54,6 +56,7 @@ bool CarView::selected() const { return m_backend->m_selected == m_index; }
 QVariantList CarView::relays() const { return m_backend->m_relays[m_index]; }
 QVariantList CarView::carCallRelays() const { return m_backend->m_carCallRelays[m_index]; }
 QVariantList CarView::floorRelays() const { return m_backend->m_floorRelays[m_index]; }
+QVariantList CarView::floorRows() const { return m_backend->m_floorRows[m_index]; }
 QVariantList CarView::relayPicked() const { return m_backend->m_picked[m_index]; }
 QVariantList CarView::relayCoil() const { return m_backend->m_coil[m_index]; }
 QVariantList CarView::relayForced() const { return m_backend->m_forced[m_index]; }
@@ -110,6 +113,7 @@ QString Backend::selectorKind() const {
     case SelectorKind::TapeAdvancer: return "tape";
     case SelectorKind::SelsynPawl: return "selsyn";
     case SelectorKind::HoistwayCams: return "cams";
+    case SelectorKind::RelayLogic: return "relay";
     }
     return "";
 }
@@ -321,15 +325,31 @@ void Backend::repair() {
     }
 }
 
+void Backend::repairFault(const QString &kind, int relay) {
+    static const QHash<QString, Elevator::Fault> kinds = {{"lock", Elevator::Fault::DoorLock},
+                                                          {"coil", Elevator::Fault::BurntCoil},
+                                                          {"brake", Elevator::Fault::BrakeDrag},
+                                                          {"stepper", Elevator::Fault::StepperSlip}};
+    if (kinds.contains(kind) && car().repair(kinds[kind], relay)) {
+        wake();
+        publish();
+    }
+}
+
+// Everything the mechanic would find wrong, each on its own: the stepper
+// out of step too, which the controller itself can't tell.
 QVariantList Backend::faults() const {
     QVariantList list;
     const Elevator &e = car();
     if (e.doorLockFault())
         list.append(QVariantMap{{"kind", "lock"}});
-    if (e.burntRelay() >= 0)
-        list.append(QVariantMap{{"kind", "coil"}, {"relay", QString::fromStdString(e.bank().relays()[e.burntRelay()].name)}});
+    for (int relay : e.burntRelays())
+        list.append(QVariantMap{
+            {"kind", "coil"}, {"relay", QString::fromStdString(e.bank().relays()[relay].name)}, {"index", relay}});
     if (e.brakeDragging())
         list.append(QVariantMap{{"kind", "brake"}});
+    if (e.stepperError() != 0)
+        list.append(QVariantMap{{"kind", "stepper"}, {"landings", e.stepperError()}});
     return list;
 }
 
@@ -530,13 +550,18 @@ void Backend::rebuild() {
     for (int c = 0; c < 2; ++c) {
         m_carCallRelays[c].clear();
         m_floorRelays[c].clear();
+        m_floorRows[c].clear();
         m_picked[c].clear();
         m_coil[c].clear();
         m_forced[c].clear();
         m_burnt[c].clear();
         for (int f = 0; c < m_group.carCount() && f < floors(); ++f) {
             m_carCallRelays[c].append(m_group.car(c).carCallRelay(f));
-            m_floorRelays[c].append(m_group.car(c).floorRelay(f));
+            const Elevator &e = m_group.car(c);
+            m_floorRelays[c].append(e.floorRelay(f));
+            // Wrapped, or append() would splice the row's relays into the list.
+            m_floorRows[c].append(QVariant(QVariantList{e.floorRelay(f), e.stopRelay(f, 1), e.stopRelay(f, -1),
+                                                        e.lanternRelay(f, 1), e.lanternRelay(f, -1)}));
         }
     }
     m_hallUpRelays.clear();
@@ -650,8 +675,12 @@ void Backend::sound(const std::vector<RelayEvent> &events) {
         // Contactors carrying the motor's current are heavy; the rest light.
         const bool heavy = relay == e.role(Elevator::U) || relay == e.role(Elevator::D)
                            || relay == e.role(Elevator::A1) || relay == e.role(Elevator::A2)
-                           || relay == e.role(Elevator::A3) || relay == e.role(Elevator::FW)
-                           || relay == e.role(Elevator::SW) || relay == e.role(Elevator::MG);
-        m_sound->click(heavy ? 1.0 : 0.25, event.picked);
+                           || relay == e.role(Elevator::A3) || relay == e.role(Elevator::A4)
+                           || relay == e.role(Elevator::A5) || relay == e.role(Elevator::FW)
+                           || relay == e.role(Elevator::SW) || relay == e.role(Elevator::MG)
+                           || relay == e.role(Elevator::MGY) || relay == e.role(Elevator::MGD);
+        // The stepping switch's magnets throw its wipers round with a clack.
+        const bool stepper = relay == e.role(Elevator::SNU) || relay == e.role(Elevator::SND);
+        m_sound->click(heavy ? 1.0 : stepper ? 0.6 : 0.25, event.picked);
     }
 }

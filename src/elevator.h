@@ -15,8 +15,10 @@
 // (a Ward-Leonard motor-generator set with stepped field control, one with a
 // regulated pattern, or a two-speed AC motor), and the floor selector (Otis's
 // tape-driven selector with its advancer, Westinghouse's self-synchronous
-// selector with a lost-motion advance carriage and stop pawls, or plain
-// hoistway cams and floor relays).
+// selector with a lost-motion advance carriage and stop pawls, plain
+// hoistway cams and floor relays, or a stepping switch on the controller,
+// notched a floor at a time by vanes in the hoistway that switches on the car
+// top read, with a relay for everything else).
 //
 // Every coil is a boolean rung computed from relay contacts and the switches
 // in the hoistway, and a relay follows its coil only after its pickup or
@@ -37,7 +39,7 @@ constexpr double Gravity = 9.81;
 constexpr double PassengerMass = 75.0;
 
 enum class DriveKind { WardLeonard, Pattern, AcTwoSpeed };
-enum class SelectorKind { TapeAdvancer, SelsynPawl, HoistwayCams };
+enum class SelectorKind { TapeAdvancer, SelsynPawl, HoistwayCams, RelayLogic };
 
 // How the car gets up to speed and slows: acceleration and deceleration in
 // m/s², and jerk, how fast either builds up, in m/s³. A pattern drive is set
@@ -81,7 +83,12 @@ struct Profile {
 
 const std::vector<Profile> &profiles();
 
-enum RelayGroup { Safety, Drive, Selector, Doors, Calls, Supervisory, Dispatch };
+// Floors: the all-relay controller's relays kept for each landing (its
+// floor, stop and lantern relays), shown beside the hoistway rather than on
+// the panel. Stepper: its stepping selector's notching magnets, and the
+// terminal reset and homing relays that put it right, shown with the
+// stepping switch.
+enum RelayGroup { Safety, Drive, Selector, Doors, Calls, Supervisory, Dispatch, Floors, Stepper };
 
 struct Relay {
     std::string name;
@@ -134,6 +141,8 @@ public:
     // drop out by this factor.
     void setSluggish(double factor) { m_sluggish = factor; }
     bool moving() const;
+    // Whether this relay's armature is where its coil, or a hand, puts it.
+    bool settled(int relay) const;
     const std::vector<Relay> &relays() const { return m_relays; }
     std::vector<Relay> &relays() { return m_relays; }
 
@@ -149,6 +158,19 @@ public:
         UP, DP, U, D, BK, A1, A2, A3, FW, SW,
         AM, ST, SD, UPL, DPL, LU, LD, RL,
         DO, DT, DC,
+        // The all-relay controller's own: the phase relay and the MG set's
+        // wye-delta starter; the run, brake holding and high-speed relays
+        // and two more accelerating contactors; the car-top notching
+        // switches' relays, a relay for each slowdown step, the calls above
+        // and below relays, the terminal slowdown switches and the door
+        // zone; the stepping switch's up and down notching magnets, the
+        // terminal reset switches' relays and the homing relay; the door
+        // open limit and the door's light ray.
+        PH, MGY, MGD,
+        RUN, BKX, HS, A4, A5,
+        UV, DV, SV4, SV3, SV2, SV1, CA, CB, UTS, DTS, DZ,
+        SNU, SND, UTR, DTR, HR,
+        DOL, PE,
         RoleCount
     };
 
@@ -161,6 +183,10 @@ public:
     bool has(Role r) const { return m_role[r] >= 0; }
     int carCallRelay(int floor) const { return m_carCall[floor]; }
     int floorRelay(int floor) const { return m_floorRelay[floor]; }
+    // The all-relay controller's stop and lantern relays for each landing,
+    // up and down; -1 on the other machines, and where a terminal has none.
+    int stopRelay(int floor, int direction) const { return direction > 0 ? m_upStop[floor] : m_downStop[floor]; }
+    int lanternRelay(int floor, int direction) const { return direction > 0 ? m_upLantern[floor] : m_downLantern[floor]; }
     bool carCall(int floor) const { return m_bank.picked(m_carCall[floor]); }
     RelayBank &bank() { return m_bank; }
 
@@ -179,17 +205,27 @@ public:
     double brakeWear() const { return m_brakeWear; }
     double wear() const { return m_wear; }
 
-    // Breakdowns, with them turned on in the Group. The fuses and governor
-    // show their own; these need the mechanic.
+    // Breakdowns, with them turned on in the Group: any number at once, each
+    // part failing in its own time. The fuses and governor show their own;
+    // these need the mechanic.
     bool doorLockFault() const { return m_lockFault; }
-    int burntRelay() const { return m_burntRelay; }
+    // The coils burnt out, in the order they went.
+    const std::vector<int> &burntRelays() const { return m_burnt; }
     bool brakeDragging() const { return m_brakeDrag; }
-    bool brokenDown() const { return m_lockFault || m_burntRelay >= 0 || m_brakeDrag; }
-    bool repair();
-    enum class Fault { DoorLock, BurntCoil, BrakeDrag, Fuse, GovernorSwitch };
-    // One failure, as breakdowns make them (and the tests do); a burnt coil
-    // takes the relay to fail, or picks one.
+    // The all-relay car's stepper standing other than where the car is, by
+    // this many landings (above it if positive). The controller can't tell:
+    // every notching vane is alike.
+    int stepperError() const { return m_stepError; }
+    bool brokenDown() const { return m_lockFault || !m_burnt.empty() || m_brakeDrag || m_stepError != 0; }
+    enum class Fault { DoorLock, BurntCoil, BrakeDrag, Fuse, GovernorSwitch, StepperSlip };
+    // One failure, as breakdowns make them (and the tests do). A burnt coil
+    // takes the relay to fail, or picks one; a slipping stepper misses its
+    // next notch, or with 1 for the relay, takes it twice.
     void fail(Fault fault, int relay = -1);
+    // The mechanic's visit, for everything that has failed; or for one
+    // thing (a burnt coil by its relay).
+    bool repair();
+    bool repair(Fault fault, int relay = -1);
     // The controller readjusted for another rated speed, selector and all;
     // it takes effect the next time the car stands.
     void setRatedSpeed(double v) { m_nextSpeed = std::clamp(v, m_profile.minSpeed, m_profile.maxSpeed); }
@@ -236,7 +272,21 @@ public:
     double mgSpeed() const { return m_mgSpeed; }
     double door() const { return m_door; }
     double carriage() const { return m_carriage; } // metres, the advance carriage
+    // The floor the selector stands at: the advancer's, the floor relays',
+    // or the stepping switch's position.
     int advancerFloor() const { return m_advancer; }
+    // The landing the all-relay car's notching vanes have it bound for: where
+    // it stops, if a stop is taken now, whatever the stepper says.
+    int approachFloor() const { return m_approach; }
+    // The all-relay car's stepper, being reset at a terminal landing, or the
+    // car making a run down to the bottom landing to have it reset.
+    bool stepperResetting() const { return resetDue(); }
+    bool homing() const { return picked(HR); }
+    // The all-relay car's notching vanes: each reaches this far further from
+    // its landing than the slowdown distance, where the car-top switch meets
+    // it, and this far nearer, where it leaves it.
+    double notchingLead() const { return std::max(0.5, 0.25 * m_speedRated); }
+    double notchingTail() const { return std::max(0.15, 0.12 * m_speedRated); }
     // The floor a stop was made for, until the car is level there; -1 when none.
     int landingFloor() const { return m_landingFloor; }
     // The floor the car position indicator lights. It is wired through the
@@ -251,7 +301,8 @@ public:
     int passengers() const { return int(m_riders.size()); }
     // Whether another rider would squeeze in.
     // Standing at this landing and able to answer a call there: pressing the
-    // hall button now would only open its doors again.
+    // hall button now would only open its doors again. The all-relay car
+    // stands wherever its stepper says it does.
     bool standingInService(int floor) const;
     bool roomAboard() const { return load() + PassengerMass <= 1.1 * m_profile.capacity; }
     double load() const { return m_extraLoad + passengers() * PassengerMass; }
@@ -264,6 +315,13 @@ public:
     // In service for the dispatcher: on automatic operation with the safety
     // string made up.
     bool inService() const;
+    // Standing at a terminal landing with the stepper anywhere else: its
+    // reset switch drives it home, and the car waits.
+    bool resetDue() const;
+    // Where the controller has the car, which is all the dispatcher has to
+    // go by: on the all-relay car, wherever its stepper says.
+    double reportedPosition() const;
+    int reportedFloor() const;
     // The way the car is set to go: its preference, or the way it is running.
     int preference() const;
     bool idle() const;
@@ -286,7 +344,9 @@ private:
     double movingMass() const;
     double gravityForce() const;
     void passengersAtFloor(double dt);
-    void breakDown();
+    void breakDown(double rate);
+    // The chance of a breakdown as a run starts, the more worn the likelier.
+    double breakdownRate() const { return 0.02 * (0.25 + 3 * m_wear); }
     void blowFuses();
     bool chance(double probability);
     bool hallCallFor(int floor, int direction) const;
@@ -310,7 +370,35 @@ private:
     std::array<int, RoleCount> m_role{};
     std::array<int, MaxFloors> m_carCall{};
     std::array<int, MaxFloors> m_floorRelay{};
+    std::array<int, MaxFloors> m_upStop{}, m_downStop{}, m_upLantern{}, m_downLantern{};
     std::vector<bool> m_latched;
+    // The stepping switch's notching magnets, as last seen: each notches it a
+    // floor as its armature pulls in.
+    bool m_upMagnet = false;
+    bool m_downMagnet = false;
+    double m_runClock = 0; // seconds since a direction switch picked up
+    // The all-relay car's notches still to make on this run, each for the
+    // landing its vane (or, starting, the vane already behind the car)
+    // belongs to; whether each is for a vane, rather than for the start.
+    struct Notch {
+        int landing;
+        bool vane;
+    };
+    std::vector<Notch> m_notches;
+    enum class LastNotch { None, Start, Vane };
+    LastNotch m_lastNotch = LastNotch::None;
+    int m_notchVane = -1;      // the landing of the vane last notched for
+    int m_approach = 0;        // the landing a stop taken now would be made at
+    bool m_notchRun = false;   // a run the stepper notches on, as last seen
+    bool m_startWindow = false; // started short of the landing the stepper last notched for
+    bool m_upVane = false;     // notched for the up vane the switch is on
+    bool m_downVane = false;
+    int m_stepError = 0;
+    int m_slipNext = 0;        // the next notch missed (-1) or taken twice (1)
+    bool m_homingWanted = false;
+    bool m_inspectionMoved = false;
+    int m_landingStep = -1;    // the stepper's floor for the stop being made
+    int m_doorFloor = -1;      // the floor the doors last opened to answer, as the controller has it
 
     double m_sheave = 0;
     double m_speed = 0;
@@ -367,7 +455,7 @@ private:
     bool m_lockFault = false;
     double m_lockWait = 0;      // doors shut, wanting to run, lock not made
     double m_outOfZone = 0;     // a door open request, the car crept out of reach
-    int m_burntRelay = -1;
+    std::vector<int> m_burnt;
     bool m_brakeDrag = false;
     bool m_wasNormalRun = false;
     // Riders, by the floor each is going to.
@@ -433,6 +521,9 @@ public:
     int waiting(int floor, int direction) const { return m_waiting[floor][direction > 0 ? 0 : 1]; }
     int takeWaiting(int floor, int direction);
     void returnWaiting(int floor, int direction);
+    // Those waiting here saw their call answered by a car that isn't there;
+    // they press again once it has gone.
+    void deferWaiting(int floor, int direction);
     // Those turned away press the hall button again once no car in service
     // stands at their floor.
     void pressDeferred();

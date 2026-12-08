@@ -22,6 +22,10 @@ class CarView : public QObject {
     Q_PROPERTY(QVariantList relays READ relays NOTIFY configChanged)
     Q_PROPERTY(QVariantList carCallRelays READ carCallRelays NOTIFY configChanged)
     Q_PROPERTY(QVariantList floorRelays READ floorRelays NOTIFY configChanged)
+    // The all-relay controller's relays for each landing, bottom first: its
+    // floor relay, up and down stop relays, and up and down lantern relays,
+    // -1 where a terminal has none.
+    Q_PROPERTY(QVariantList floorRows READ floorRows NOTIFY configChanged)
     Q_PROPERTY(QVariantList relayPicked READ relayPicked NOTIFY relaysChanged)
     Q_PROPERTY(QVariantList relayCoil READ relayCoil NOTIFY relaysChanged)
     Q_PROPERTY(QVariantList relayForced READ relayForced NOTIFY relaysChanged)
@@ -39,6 +43,10 @@ class CarView : public QObject {
     Q_PROPERTY(double motorCurrent READ motorCurrent NOTIFY frame)
     Q_PROPERTY(bool brakeSlipping READ brakeSlipping NOTIFY frame)
     Q_PROPERTY(double slowdownDistance READ slowdownDistance NOTIFY frame)
+    // How far the all-relay car's notching vanes reach beyond the slowdown
+    // distance from their landing, and how far short of it they end.
+    Q_PROPERTY(double notchingLead READ notchingLead NOTIFY frame)
+    Q_PROPERTY(double notchingTail READ notchingTail NOTIFY frame)
     Q_PROPERTY(bool stopSwitch READ stopSwitch NOTIFY controlsChanged)
     Q_PROPERTY(bool inspection READ inspection NOTIFY controlsChanged)
     Q_PROPERTY(int inspectionRun READ inspectionRun NOTIFY controlsChanged)
@@ -51,6 +59,7 @@ public:
     QVariantList relays() const;
     QVariantList carCallRelays() const;
     QVariantList floorRelays() const;
+    QVariantList floorRows() const;
     QVariantList relayPicked() const;
     QVariantList relayCoil() const;
     QVariantList relayForced() const;
@@ -67,6 +76,8 @@ public:
     double motorCurrent() const { return car().motorCurrent(); }
     bool brakeSlipping() const { return car().brakeSlip() > 0; }
     double slowdownDistance() const { return car().slowdownDistance(); }
+    double notchingLead() const { return car().notchingLead(); }
+    double notchingTail() const { return car().notchingTail(); }
     bool stopSwitch() const { return car().stopSwitch(); }
     bool inspection() const { return car().inspection(); }
     int inspectionRun() const { return car().inspectionRun(); }
@@ -325,6 +336,8 @@ public:
     Q_INVOKABLE void toggleBreakdowns();
     // The mechanic, for whatever has failed on the selected car.
     Q_INVOKABLE void repair();
+    // One fault seen to: its kind as faults() lists it, and a burnt coil's relay.
+    Q_INVOKABLE void repairFault(const QString &kind, int relay = -1);
     Q_INVOKABLE void togglePassengers();
     Q_INVOKABLE void setSoundOn(bool on);
     // A hand on a relay's armature: hold it in (1), wedge it out (-1), or
@@ -383,7 +396,7 @@ private:
     QTimer m_timer;
     QElapsedTimer m_clock;
     QList<QObject *> m_carViews;
-    std::array<QVariantList, 2> m_relays, m_carCallRelays, m_floorRelays;
+    std::array<QVariantList, 2> m_relays, m_carCallRelays, m_floorRelays, m_floorRows;
     QVariantList m_groupRelays, m_hallUpRelays, m_hallDownRelays;
     std::array<QVariantList, 2> m_picked, m_coil, m_forced, m_burnt;
     QVariantList m_groupPicked, m_groupCoil, m_groupForced;
