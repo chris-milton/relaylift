@@ -79,11 +79,6 @@ void CarView::forceRelay(int index, int how) { select(); m_backend->forceCarRela
 
 Backend::Backend(QObject *parent) : QObject(parent) {
     m_carViews = {new CarView(this, 0), new CarView(this, 1)};
-    // About one frame of a 60 Hz display; the elapsed clock, not this
-    // interval, decides how far the machine moves.
-    m_timer.setInterval(16);
-    m_timer.setTimerType(Qt::PreciseTimer);
-    connect(&m_timer, &QTimer::timeout, this, &Backend::tick);
     rebuild();
 }
 
@@ -221,7 +216,7 @@ void Backend::toggleStopSwitchOn(int c) {
 void Backend::togglePause() {
     m_paused = !m_paused;
     if (m_paused)
-        m_timer.stop();
+        m_running = false;
     else
         wake();
     emit controlsChanged();
@@ -498,21 +493,22 @@ void Backend::advance(double seconds) {
 }
 
 void Backend::wake() {
-    if (m_paused || m_timer.isActive())
+    if (m_paused || m_running)
         return;
-    m_clock.start();
-    m_timer.start();
+    m_running = true;
     emit controlsChanged();
 }
 
-void Backend::tick() {
+void Backend::tick(double seconds) {
+    if (!m_running)
+        return;
     // A stalled frame (a suspended laptop, a dragged window) must not throw
     // the car down the hoistway in one step.
-    const double elapsed = std::min(m_clock.restart() / 1000.0, 0.1);
+    const double elapsed = std::clamp(seconds, 0.0, 0.1);
     m_group.advance(elapsed * m_timeScale);
     publish();
     if (m_group.quiescent()) {
-        m_timer.stop();
+        m_running = false;
         if (m_sound)
             m_sound->setLevels(0, 0, 0);
         emit controlsChanged();

@@ -1633,6 +1633,31 @@ private slots:
         QVERIFY(backend.log().isEmpty());
     }
 
+    // The window's frames drive the machine only while its clock runs, a
+    // frame after a stall moves it on by no more than a tenth of a second,
+    // and the clock stops once all is still.
+    void framesDriveTheMachine() {
+        Backend backend;
+        backend.carCall(3);
+        QVERIFY(backend.clockRunning());
+        Backend steady;
+        steady.carCall(3);
+        backend.tick(5.0);
+        steady.tick(0.1);
+        QCOMPARE(backend.time(), steady.time());
+        backend.togglePause();
+        QVERIFY(!backend.clockRunning());
+        const double paused = backend.time();
+        backend.tick(0.1);
+        QCOMPARE(backend.time(), paused);
+        backend.togglePause();
+        QVERIFY(backend.clockRunning());
+        for (int i = 0; i < 120 * 60 && backend.clockRunning(); ++i)
+            backend.tick(1.0 / 60);
+        QVERIFY(!backend.clockRunning());
+        QCOMPARE(backend.group().car(0).nearestFloor(), 3);
+    }
+
     void backendSwitchesMachines() {
         Backend backend;
         auto names = [](const QVariantList &relays) {

@@ -1,8 +1,6 @@
 #pragma once
 
-#include <QElapsedTimer>
 #include <QObject>
-#include <QTimer>
 #include <QVariantList>
 #include <array>
 #include <memory>
@@ -312,7 +310,9 @@ public:
     bool soundWorks() const;
     bool paused() const { return m_paused; }
     double timeScale() const { return m_timeScale; }
-    bool clockRunning() const { return m_timer.isActive(); }
+    // Whether the window should drive the machine with its frames: while
+    // anything moves, and not while paused.
+    bool clockRunning() const { return m_running; }
 
     Q_INVOKABLE void carCall(int floor);
     Q_INVOKABLE void hallCall(int floor, int direction);
@@ -365,6 +365,10 @@ public:
     void inspectionRunningOn(int car, int direction);
     void forceCarRelay(int car, int index, int how);
 
+    // One frame of the display's, this many seconds after the last: the
+    // window calls it once per frame it shows while the clock runs, so the
+    // machine moves in step with the screen's refresh.
+    Q_INVOKABLE void tick(double seconds);
     // Runs the machine for this many simulated seconds at once, for tests.
     void advance(double seconds);
     const Group &group() const { return m_group; }
@@ -381,7 +385,6 @@ private:
     friend class CarView;
     const Elevator &car() const { return m_group.car(m_selected); }
     Elevator &car() { return m_group.car(m_selected); }
-    void tick();
     void wake();
     void rebuild();
     void publish();
@@ -393,8 +396,7 @@ private:
     std::array<double, 2> m_ropeWear{};
     std::array<double, 2> m_brakeWear{};
     std::array<double, 2> m_wear{};
-    QTimer m_timer;
-    QElapsedTimer m_clock;
+    bool m_running = false;
     QList<QObject *> m_carViews;
     std::array<QVariantList, 2> m_relays, m_carCallRelays, m_floorRelays, m_floorRows;
     QVariantList m_groupRelays, m_hallUpRelays, m_hallDownRelays;

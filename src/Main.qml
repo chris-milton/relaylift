@@ -40,6 +40,14 @@ ApplicationWindow {
     // Opens where it was last closed, at the same size, maximized if it was.
     WindowState { window: win }
 
+    // The machine steps once for every frame the screen shows, timed by its
+    // refresh rather than a clock of its own, so each frame moves the cars
+    // by the same amount at 60 Hz, 70 Hz or 144 Hz alike.
+    FrameAnimation {
+        running: backend.clockRunning
+        onTriggered: backend.tick(frameTime)
+    }
+
     AboutDialog {
         id: about
         appName: win.title
