@@ -51,9 +51,9 @@ Item {
         x: 4
         width: root.width - 8
         height: root.stepperHeight
-        color: theme.colors.darker_background || Qt.darker(theme.background, 1.3)
-        border.color: theme.colors.selection
-        radius: Math.min(4, theme.radius)
+        color: Appearance.sunken
+        border.color: Appearance.stroke
+        radius: Math.min(4, Appearance.cornerRadius)
     }
     Item {
         id: stepper
@@ -84,7 +84,7 @@ Item {
                     height: 4
                     radius: 1
                     rotation: -stepper.angle(contact.index)
-                    color: contact.engaged ? theme.colors.yellow : theme.colors.muted
+                    color: contact.engaged ? Appearance.yellow : Appearance.textSecondary
                 }
                 Label {
                     x: stepper.cx + (stepper.radius + 12) * Math.cos(contact.rad) - width / 2
@@ -92,7 +92,7 @@ Item {
                     text: (contact.index + 1).toLocaleString(Qt.locale(), 'f', 0)
                     font.pixelSize: 9
                     font.bold: contact.engaged
-                    color: contact.engaged ? theme.accent : theme.colors.muted
+                    color: contact.engaged ? Appearance.accent : Appearance.textSecondary
                 }
             }
         }
@@ -114,7 +114,7 @@ Item {
                     height: 13
                     transformOrigin: Item.Bottom
                     rotation: index * 360 / 16
-                    color: theme.colors.muted
+                    color: Appearance.textSecondary
                 }
             }
             Rectangle {
@@ -122,8 +122,8 @@ Item {
                 width: 18
                 height: 18
                 radius: 9
-                color: theme.colors.darker_background || Qt.darker(theme.background, 1.3)
-                border.color: theme.colors.muted
+                color: Appearance.sunken
+                border.color: Appearance.textSecondary
             }
         }
         // The wiper, on the engaged contact.
@@ -136,7 +136,7 @@ Item {
             height: stepper.radius - 3
             transformOrigin: Item.Bottom
             rotation: 90 - stepper.angle(root.car.advancerFloor)
-            color: theme.foreground
+            color: Appearance.text
             Behavior on rotation { NumberAnimation { duration: 40 } }
         }
         Rectangle {
@@ -145,7 +145,7 @@ Item {
             width: 8
             height: 8
             radius: 4
-            color: theme.foreground
+            color: Appearance.text
         }
 
         // The notching magnets under the ratchet, each with its pawl.
@@ -162,7 +162,7 @@ Item {
                     width: 2
                     height: 14
                     rotation: magnet.modelData.side * -25
-                    color: magnet.pulled ? theme.accent : theme.colors.muted
+                    color: magnet.pulled ? Appearance.accent : Appearance.textSecondary
                 }
                 Card {
                     relay: magnet.relay
@@ -207,7 +207,7 @@ Item {
                 horizontalAlignment: Text.AlignHCenter
                 text: modelData
                 font.pixelSize: 9
-                color: theme.colors.muted
+                color: Appearance.textSecondary
             }
         }
     }
@@ -218,9 +218,9 @@ Item {
         y: root.rowsTop - 2
         width: root.width - 8
         height: root.height - y
-        color: theme.colors.darker_background || Qt.darker(theme.background, 1.3)
-        border.color: theme.colors.selection
-        radius: Math.min(4, theme.radius)
+        color: Appearance.sunken
+        border.color: Appearance.stroke
+        radius: Math.min(4, Appearance.cornerRadius)
         z: -1
     }
     Rectangle {
@@ -228,7 +228,7 @@ Item {
         y: root.yFor(root.topPosition) - 8
         width: 2
         height: root.yFor(0) - y + 8
-        color: theme.colors.muted
+        color: Appearance.textSecondary
     }
 
     Repeater {
@@ -253,7 +253,7 @@ Item {
                 text: (landing.index + 1).toLocaleString(Qt.locale(), 'f', 0)
                 font.pixelSize: 10
                 font.bold: landing.engaged
-                color: landing.engaged ? theme.accent : theme.colors.muted
+                color: landing.engaged ? Appearance.accent : Appearance.textSecondary
             }
             // The notching vanes: below the landing for up travel, above it
             // for down, each from a little beyond the slowdown distance to a
@@ -264,7 +264,7 @@ Item {
                 y: root.yFor(landing.index * backend.floorHeight - landing.out + root.car.notchingTail)
                 width: 3
                 height: Math.max(2, (root.car.notchingLead + root.car.notchingTail) * root.pixelsPerMeter)
-                color: landing.onUpVane && root.picked("UV") ? theme.colors.orange : theme.colors.selection
+                color: landing.onUpVane && root.picked("UV") ? Appearance.orange : Appearance.stroke
             }
             Rectangle {
                 visible: landing.index < backend.floors - 1
@@ -272,7 +272,7 @@ Item {
                 y: root.yFor(landing.index * backend.floorHeight + landing.out + root.car.notchingLead)
                 width: 3
                 height: Math.max(2, (root.car.notchingLead + root.car.notchingTail) * root.pixelsPerMeter)
-                color: landing.onDownVane && root.picked("DV") ? theme.colors.orange : theme.colors.selection
+                color: landing.onDownVane && root.picked("DV") ? Appearance.orange : Appearance.stroke
             }
             // The leveling vane at the landing; and at the top and bottom
             // landings, the cam that makes the reset switch.
@@ -281,8 +281,8 @@ Item {
                 y: landing.level - 4
                 width: 4
                 height: 8
-                color: Math.abs(landing.below) < backend.floorHeight / 2 && root.picked("DZ") ? theme.colors.green
-                                                                                            : theme.colors.selection
+                color: Math.abs(landing.below) < backend.floorHeight / 2 && root.picked("DZ") ? Appearance.green
+                                                                                            : Appearance.stroke
             }
             Rectangle {
                 visible: landing.terminal
@@ -290,7 +290,7 @@ Item {
                 y: landing.level - 6
                 width: 3
                 height: 12
-                color: root.picked(landing.index === 0 ? "DTR" : "UTR") ? theme.colors.green : theme.colors.selection
+                color: root.picked(landing.index === 0 ? "DTR" : "UTR") ? Appearance.green : Appearance.stroke
             }
 
             Row {
@@ -324,16 +324,16 @@ Item {
         width: 12
         height: 10
         radius: 1
-        color: theme.foreground
+        color: Appearance.text
         Rectangle {
             x: -4
             anchors.verticalCenter: parent.verticalCenter
             width: 5
             height: 6
             radius: 1
-            color: root.picked("UV") || root.picked("DV") ? theme.colors.orange
-                   : root.picked("LU") || root.picked("LD") ? theme.colors.yellow
-                   : theme.colors.muted
+            color: root.picked("UV") || root.picked("DV") ? Appearance.orange
+                   : root.picked("LU") || root.picked("LD") ? Appearance.yellow
+                   : Appearance.textSecondary
         }
     }
 

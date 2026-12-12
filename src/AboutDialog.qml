@@ -29,7 +29,7 @@ Dialog {
         }
         Label {
             text: "Version " + Qt.application.version
-            color: theme.colors.muted
+            color: Appearance.textSecondary
         }
         Label {
             Layout.fillWidth: true
@@ -41,7 +41,7 @@ Dialog {
             Layout.fillWidth: true
             Layout.topMargin: 10
             text: "Built with Qt (qt.io), used under the GNU LGPL version 3."
-            color: theme.colors.muted
+            color: Appearance.textSecondary
             wrapMode: Text.WordWrap
             font.pixelSize: 12
         }

@@ -42,9 +42,9 @@ Item {
         x: 12
         width: root.width - 24
         height: root.height
-        color: theme.colors.darker_background || Qt.darker(theme.background, 1.3)
-        border.color: theme.colors.selection
-        radius: Math.min(4, theme.radius)
+        color: Appearance.sunken
+        border.color: Appearance.stroke
+        radius: Math.min(4, Appearance.cornerRadius)
     }
 
     // The hoistway wall with its cams.
@@ -53,7 +53,7 @@ Item {
         y: 4
         width: 3
         height: root.height - 8
-        color: theme.colors.muted
+        color: Appearance.textSecondary
     }
     Repeater {
         model: backend.floors
@@ -72,7 +72,7 @@ Item {
                 y: floorCams.level - 8
                 text: (floorCams.index + 1).toLocaleString(Qt.locale(), 'f', 0)
                 font.pixelSize: 10
-                color: theme.colors.muted
+                color: Appearance.textSecondary
             }
             // The stop cam at the floor.
             Rectangle {
@@ -80,7 +80,7 @@ Item {
                 y: floorCams.level - 3
                 width: 8
                 height: 6
-                color: floorCams.bound ? theme.accent : theme.colors.muted
+                color: floorCams.bound ? Appearance.accent : Appearance.textSecondary
             }
             // Slowdown cams, below for up travel and above for down.
             Rectangle {
@@ -90,7 +90,7 @@ Item {
                 width: 5
                 height: 8
                 radius: 2
-                color: floorCams.bound && root.direction > 0 ? theme.colors.orange : theme.colors.selection
+                color: floorCams.bound && root.direction > 0 ? Appearance.orange : Appearance.stroke
             }
             Rectangle {
                 visible: floorCams.index < backend.floors - 1
@@ -99,7 +99,7 @@ Item {
                 width: 5
                 height: 8
                 radius: 2
-                color: floorCams.bound && root.direction < 0 ? theme.colors.orange : theme.colors.selection
+                color: floorCams.bound && root.direction < 0 ? Appearance.orange : Appearance.stroke
             }
 
             // The floor relay for this floor, and the calls it reads.
@@ -108,15 +108,15 @@ Item {
                 y: floorCams.level - 9
                 width: 36
                 height: 18
-                radius: Math.min(3, theme.radius)
-                color: root.car.relayPicked[floorCams.floorRelay] === true ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.25) : "transparent"
-                border.color: root.car.relayPicked[floorCams.floorRelay] === true ? theme.accent : theme.colors.selection
+                radius: Math.min(3, Appearance.cornerRadius)
+                color: root.car.relayPicked[floorCams.floorRelay] === true ? Qt.rgba(Appearance.accent.r, Appearance.accent.g, Appearance.accent.b, 0.25) : "transparent"
+                border.color: root.car.relayPicked[floorCams.floorRelay] === true ? Appearance.accent : Appearance.stroke
                 Text {
                     anchors.centerIn: parent
                     text: (floorCams.index + 1) + "FL"
                     font.pixelSize: 9
                     font.bold: true
-                    color: root.car.relayPicked[floorCams.floorRelay] === true ? theme.accent : theme.colors.muted
+                    color: root.car.relayPicked[floorCams.floorRelay] === true ? Appearance.accent : Appearance.textSecondary
                 }
             }
             Row {
@@ -143,12 +143,12 @@ Item {
             width: parent.width - 14
             height: 8
             radius: 1
-            color: theme.foreground
+            color: Appearance.text
             Label {
                 anchors.centerIn: parent
                 text: "car"
                 font.pixelSize: 8
-                color: theme.background
+                color: Appearance.window
             }
         }
         // The switch arm and its roller.
@@ -157,7 +157,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             width: 14
             height: 2
-            color: root.onCam ? theme.colors.orange : theme.colors.muted
+            color: root.onCam ? Appearance.orange : Appearance.textSecondary
             transformOrigin: Item.Right
             rotation: root.onCam ? -20 : 0
         }
@@ -167,7 +167,7 @@ Item {
             width: 7
             height: 7
             radius: 3.5
-            color: root.onCam ? theme.colors.orange : theme.colors.muted
+            color: root.onCam ? Appearance.orange : Appearance.textSecondary
         }
     }
 
@@ -179,15 +179,15 @@ Item {
         width: 12
         height: 11
         opacity: shown ? 1 : 0
-        radius: Math.min(2, theme.radius)
-        color: lit ? theme.colors.yellow : "transparent"
-        border.color: lit ? theme.colors.yellow : theme.colors.muted
+        radius: Math.min(2, Appearance.cornerRadius)
+        color: lit ? Appearance.yellow : "transparent"
+        border.color: lit ? Appearance.yellow : Appearance.textSecondary
         Text {
             anchors.centerIn: parent
             text: contact.label
             font.pixelSize: 7
             font.bold: true
-            color: contact.lit ? theme.background : theme.colors.muted
+            color: contact.lit ? Appearance.window : Appearance.textSecondary
         }
     }
 }

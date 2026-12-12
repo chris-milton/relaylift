@@ -12,8 +12,8 @@ ApplicationWindow {
     minimumHeight: 800
     visible: true
     title: "Relay Lift"
-    color: theme.background
-    palette.accent: theme.accent
+    color: Appearance.window
+    palette.accent: Appearance.accent
 
     menuBar: MenuBar {
         Menu {
@@ -382,19 +382,19 @@ ApplicationWindow {
                                     Label {
                                         text: "▼"
                                         font.pixelSize: 14
-                                        color: indicator.direction < 0 ? theme.colors.red : theme.colors.selection
+                                        color: indicator.direction < 0 ? Appearance.red : Appearance.stroke
                                     }
                                     Label {
                                         objectName: "indicator" + indicator.index
                                         text: win.number((backend.carIndicators[indicator.index] || 0) + 1)
                                         font.pixelSize: 26
                                         font.bold: true
-                                        color: theme.colors.orange
+                                        color: Appearance.orange
                                     }
                                     Label {
                                         text: "▲"
                                         font.pixelSize: 14
-                                        color: indicator.direction > 0 ? theme.colors.green : theme.colors.selection
+                                        color: indicator.direction > 0 ? Appearance.green : Appearance.stroke
                                     }
                                 }
                             }
@@ -583,17 +583,17 @@ ApplicationWindow {
                                         objectName: "loadReading"
                                         text: "%1 of %2 lb".arg(win.number(backend.load * win.pounds)).arg(win.number(Math.round(backend.capacity * win.pounds / 50) * 50))
                                         font.pixelSize: 12
-                                        color: backend.load > backend.capacity ? theme.colors.red : theme.foreground
+                                        color: backend.load > backend.capacity ? Appearance.red : Appearance.text
                                     }
                                     Label {
                                         text: backend.passengers.toLocaleString(Qt.locale(), "f", 0) + (backend.passengers === 1 ? " rider" : " riders")
                                         font.pixelSize: 12
-                                        color: theme.colors.muted
+                                        color: Appearance.textSecondary
                                     }
                                     Label {
                                         text: "stretch %1 in".arg(win.number(backend.stretch * win.inches, 2))
                                         font.pixelSize: 12
-                                        color: theme.colors.muted
+                                        color: Appearance.textSecondary
                                     }
                                 }
                             }
@@ -756,16 +756,16 @@ ApplicationWindow {
                                         Label {
                                             Layout.preferredWidth: 70
                                             text: "%1 s".arg(win.number(entry.modelData.time, 3))
-                                            font.family: theme.monoFamily
+                                            font.family: "Consolas"
                                             font.pixelSize: 12
-                                            color: theme.colors.muted
+                                            color: Appearance.textSecondary
                                         }
                                         Label {
                                             Layout.preferredWidth: 50
                                             text: (backend.carCount > 1 && entry.modelData.car >= 0 ? win.carLetter(entry.modelData.car) + "·" : "") + entry.relay
                                             font.bold: true
                                             font.pixelSize: 12
-                                            color: entry.modelData.picked ? theme.accent : theme.foreground
+                                            color: entry.modelData.picked ? Appearance.accent : Appearance.text
                                         }
                                         Label {
                                             Layout.preferredWidth: 90
@@ -777,7 +777,7 @@ ApplicationWindow {
                                             text: win.describe(entry.relay, parseInt(entry.relay.replace(/^[AB]/, "")) - 1).split(":")[0]
                                             elide: Text.ElideRight
                                             font.pixelSize: 12
-                                            color: theme.colors.muted
+                                            color: Appearance.textSecondary
                                         }
                                     }
                                 }
@@ -788,7 +788,7 @@ ApplicationWindow {
                                     wrapMode: Text.Wrap
                                     visible: log.count === 0
                                     text: "Press a floor number to place a car call, T for some traffic, or P for passengers"
-                                    color: theme.colors.muted
+                                    color: Appearance.textSecondary
                                 }
                             }
                         }
@@ -841,7 +841,7 @@ ApplicationWindow {
                                             font.pixelSize: dispatcherColumn.slot < 24 ? 9 : 10
                                             font.bold: true
                                             color: (index === 3 || index === 4) && backend.selectedCar === 0
-                                                   || (index === 5 || index === 6) && backend.selectedCar === 1 ? theme.accent : theme.colors.muted
+                                                   || (index === 5 || index === 6) && backend.selectedCar === 1 ? Appearance.accent : Appearance.textSecondary
                                         }
                                     }
                                 }
@@ -959,7 +959,7 @@ ApplicationWindow {
                     Label {
                         Layout.preferredWidth: 86
                         text: modelData.keys
-                        color: theme.accent
+                        color: Appearance.accent
                         font.bold: true
                     }
                     Label { text: modelData.action }
@@ -994,7 +994,7 @@ ApplicationWindow {
                 verticalAlignment: Text.AlignVCenter
                 wrapMode: Text.Wrap
                 font.pixelSize: 11
-                color: theme.colors.muted
+                color: Appearance.textSecondary
                 text: backend.selectorKind === "tape"
                       ? "Tape-driven, to scale. The advancer runs ahead to the next floor the car can still stop at."
                       : backend.selectorKind === "selsyn"
@@ -1152,7 +1152,7 @@ ApplicationWindow {
                             text: "Stop"
                             implicitWidth: 64
                             lit: !controls.car.stopSwitch
-                            litColor: theme.colors.red
+                            litColor: Appearance.red
                             onClicked: controls.car.toggleStopSwitch()
                         }
                     }
@@ -1200,7 +1200,7 @@ ApplicationWindow {
                 Label {
                     text: "Click a relay to hold it in by hand, right-click to wedge it out"
                     font.pixelSize: 11
-                    color: theme.colors.muted
+                    color: Appearance.textSecondary
                 }
                 Toggle {
                     visible: win.anyForced
@@ -1230,7 +1230,7 @@ ApplicationWindow {
                         Label {
                             text: group.modelData.title
                             font.pixelSize: 11
-                            color: theme.colors.muted
+                            color: Appearance.textSecondary
                         }
                         Flow {
                             width: Math.min(implicitWidthHint, relayFlow.width)
@@ -1269,7 +1269,7 @@ ApplicationWindow {
                     Label {
                         text: "Call registration"
                         font.pixelSize: 11
-                        color: theme.colors.muted
+                        color: Appearance.textSecondary
                     }
                     Repeater {
                         // With two cars the hall call relays are the
@@ -1320,9 +1320,9 @@ ApplicationWindow {
         // The selected car's panels, when there are two.
         property bool marked
         default property alias content: inner.data
-        color: theme.colors.lighter_background || Qt.lighter(theme.background, 1.2)
-        radius: theme.radius
-        border.color: theme.colors.selection
+        color: Appearance.card
+        radius: Appearance.cornerRadius
+        border.color: Appearance.stroke
 
         Label {
             x: 12
@@ -1330,7 +1330,7 @@ ApplicationWindow {
             text: panel.title
             font.pixelSize: 13
             font.bold: true
-            color: panel.marked ? theme.accent : theme.foreground
+            color: panel.marked ? Appearance.accent : Appearance.text
         }
         Item {
             id: inner
@@ -1353,13 +1353,13 @@ ApplicationWindow {
             Layout.preferredWidth: 8
             Layout.preferredHeight: 8
             radius: 4
-            color: line.warn ? theme.colors.red : line.lit ? theme.colors.green : theme.colors.selection
+            color: line.warn ? Appearance.red : line.lit ? Appearance.green : Appearance.stroke
         }
         Label {
             Layout.preferredWidth: 72
             text: line.label
             font.pixelSize: 12
-            color: theme.colors.muted
+            color: Appearance.textSecondary
         }
         Label {
             Layout.fillWidth: true
@@ -1367,7 +1367,7 @@ ApplicationWindow {
             text: line.value
             font.pixelSize: 12
             elide: Text.ElideRight
-            color: line.warn ? theme.colors.red : theme.foreground
+            color: line.warn ? Appearance.red : Appearance.text
         }
     }
 
@@ -1390,13 +1390,13 @@ ApplicationWindow {
             Layout.preferredWidth: 8
             Layout.preferredHeight: 8
             radius: 4
-            color: faultLine.fault ? theme.colors.red : theme.colors.green
+            color: faultLine.fault ? Appearance.red : Appearance.green
         }
         Label {
             Layout.preferredWidth: 92
             text: faultLine.label
             font.pixelSize: 12
-            color: theme.colors.muted
+            color: Appearance.textSecondary
             elide: Text.ElideRight
         }
         Item {
@@ -1411,7 +1411,7 @@ ApplicationWindow {
                 text: faultLine.value
                 font.pixelSize: 12
                 elide: Text.ElideRight
-                color: faultLine.fault ? theme.colors.red : theme.foreground
+                color: faultLine.fault ? Appearance.red : Appearance.text
             }
             // Heat, as a thin bar under the reading.
             Rectangle {
@@ -1420,7 +1420,7 @@ ApplicationWindow {
                 width: parent.width * Math.min(1, faultLine.heat)
                 height: 3
                 radius: 1
-                color: faultLine.heat > 0.6 ? theme.colors.red : theme.colors.orange
+                color: faultLine.heat > 0.6 ? Appearance.red : Appearance.orange
             }
         }
         Rectangle {
@@ -1428,15 +1428,15 @@ ApplicationWindow {
             objectName: faultLine.actionName
             Layout.preferredWidth: Math.max(58, actionLabel.implicitWidth + 16)
             Layout.preferredHeight: 20
-            radius: Math.min(10, theme.radius)
+            radius: Math.min(10, Appearance.cornerRadius)
             color: "transparent"
-            border.color: faultLine.actionEnabled ? theme.accent : theme.colors.selection
+            border.color: faultLine.actionEnabled ? Appearance.accent : Appearance.stroke
             Label {
                 id: actionLabel
                 anchors.centerIn: parent
                 text: faultLine.action
                 font.pixelSize: 11
-                color: faultLine.actionEnabled ? theme.accent : theme.colors.muted
+                color: faultLine.actionEnabled ? Appearance.accent : Appearance.textSecondary
             }
             MouseArea {
                 anchors.fill: parent
@@ -1461,7 +1461,7 @@ ApplicationWindow {
             visible: stepper.label !== ""
             text: stepper.label
             font.pixelSize: 12
-            color: theme.colors.muted
+            color: Appearance.textSecondary
             rightPadding: 4
         }
         CarButton {
@@ -1494,19 +1494,19 @@ ApplicationWindow {
         id: button
         property string text
         property bool lit
-        property color litColor: theme.colors.yellow
+        property color litColor: Appearance.yellow
         signal clicked()
         implicitWidth: 40
         implicitHeight: 28
-        radius: Math.min(6, theme.radius)
+        radius: Math.min(6, Appearance.cornerRadius)
         color: lit ? litColor : "transparent"
-        border.color: lit ? litColor : theme.colors.muted
+        border.color: lit ? litColor : Appearance.textSecondary
         Label {
             anchors.centerIn: parent
             text: button.text
             font.pixelSize: 13
             font.bold: true
-            color: button.lit ? theme.background : theme.foreground
+            color: button.lit ? Appearance.window : Appearance.text
         }
         MouseArea {
             anchors.fill: parent
@@ -1524,16 +1524,16 @@ ApplicationWindow {
         signal pressChanged()
         implicitWidth: 40
         implicitHeight: 28
-        radius: Math.min(6, theme.radius)
+        radius: Math.min(6, Appearance.cornerRadius)
         opacity: enabled ? 1 : 0.4
-        color: held ? theme.accent : "transparent"
-        border.color: held ? theme.accent : theme.colors.muted
+        color: held ? Appearance.accent : "transparent"
+        border.color: held ? Appearance.accent : Appearance.textSecondary
         Label {
             anchors.centerIn: parent
             text: hold.text
             font.pixelSize: 13
             font.bold: true
-            color: hold.held ? theme.accentForeground : theme.foreground
+            color: hold.held ? Appearance.onAccent : Appearance.text
         }
         MouseArea {
             id: area
@@ -1553,15 +1553,15 @@ ApplicationWindow {
         signal clicked()
         implicitWidth: caption.implicitWidth + 24
         implicitHeight: 30
-        radius: Math.min(15, theme.radius)
-        color: on ? theme.accent : "transparent"
-        border.color: on ? theme.accent : theme.colors.muted
+        radius: Math.min(15, Appearance.cornerRadius)
+        color: on ? Appearance.accent : "transparent"
+        border.color: on ? Appearance.accent : Appearance.textSecondary
         Label {
             id: caption
             anchors.centerIn: parent
             text: toggle.text
             font.pixelSize: 12
-            color: toggle.on ? theme.accentForeground : theme.foreground
+            color: toggle.on ? Appearance.onAccent : Appearance.text
         }
         MouseArea {
             anchors.fill: parent
@@ -1586,7 +1586,7 @@ ApplicationWindow {
             Layout.preferredWidth: 80
             text: sliderLine.label
             font.pixelSize: 12
-            color: theme.colors.muted
+            color: Appearance.textSecondary
         }
         Slider {
             id: slider

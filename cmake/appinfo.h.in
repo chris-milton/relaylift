@@ -1,0 +1,7 @@
+#pragma once
+
+// Written by CMake from cmake/appinfo.h.in: what the app calls itself, from
+// the project() and APP_DISPLAY_NAME in CMakeLists.txt.
+#define APP_NAME "@PROJECT_NAME@"
+#define APP_DISPLAY_NAME "@APP_DISPLAY_NAME@"
+#define APP_VERSION "@PROJECT_VERSION@"

@@ -1,20 +1,14 @@
-#include <algorithm>
-#include <QDir>
-#include <QFile>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QQmlApplicationEngine>
-#include <QQmlContext>
-#include <QQuickItem>
-#include <QQuickStyle>
-#include <QQuickWindow>
-#include <QRegularExpression>
-#include <QTemporaryDir>
-#include <QtTest>
+// Relay Lift's tests: every machine's relays, drives and selectors, run on
+// the simulation's own clock; the window's colors; and the window itself,
+// driven from the keyboard and mouse.
 
+#include <QtTest>
+#include <algorithm>
+
+#include "appearance.h"
 #include "backend.h"
 #include "elevator.h"
-#include "theme.h"
+#include "harness.h"
 
 namespace {
 
@@ -28,30 +22,6 @@ bool runUntil(Group &g, Done done, double seconds) {
     return false;
 }
 
-// The window's item with this objectName. What a Repeater, ListView or Loader
-// makes isn't a QObject child of the window, so findChild never finds it; walk
-// the items instead. Popups aren't items: find those with findChild.
-// Every item of that name, in the order the window builds them.
-QList<QQuickItem *> items(QQuickItem *from, const QString &name) {
-    QList<QQuickItem *> found;
-    for (auto *child : from->childItems()) {
-        if (child->objectName() == name)
-            found << child;
-        found << items(child, name);
-    }
-    return found;
-}
-
-QQuickItem *item(QQuickItem *from, const QString &name) {
-    for (auto *child : from->childItems()) {
-        if (child->objectName() == name)
-            return child;
-        if (auto *found = item(child, name))
-            return found;
-    }
-    return nullptr;
-}
-
 } // namespace
 
 class RelayLiftTests : public QObject {
@@ -59,10 +29,10 @@ class RelayLiftTests : public QObject {
 
 private slots:
     void initTestCase() {
-        QCoreApplication::setOrganizationName("relaylift tests");
+        // Keeps the window's saved size and place apart from the app's own.
+        QCoreApplication::setOrganizationName(APP_DISPLAY_NAME " tests");
         QQuickStyle::setStyle("FluentWinUI3");
     }
-
     // On every machine the car runs to a car call, stops at the sill (as
     // closely as that machine could), opens its doors and cancels the call.
     void carCallRunsAndStops() {
@@ -1688,62 +1658,48 @@ private slots:
         QCOMPARE(backend.group().car(0).extraLoad(), 0.0);
     }
 
-    void themeFollowsWindowsPalette() {
-        // Fluent's Mica base and card layers, with the accent as given.
-        const auto dark = Theme::palette(false, QColor("#99ebff"));
-        QVERIFY(!dark.light);
-        QCOMPARE(dark.colors.value("background"), QColor("#202020"));
-        QCOMPARE(dark.colors.value("accent"), QColor("#99ebff"));
-        const auto light = Theme::palette(true, QColor("#005fb8"));
-        QVERIFY(light.light);
-        QCOMPARE(light.colors.value("background"), QColor("#f3f3f3"));
-        // Every color the windows ask for is there, on both.
-        for (const char *key : {"accent", "background", "foreground", "selection", "muted", "red", "green",
-                                "yellow", "orange", "blue", "magenta", "cyan", "lighter_background"}) {
-            QVERIFY2(dark.colors.contains(key), key);
-            QVERIFY2(light.colors.contains(key), key);
+    // Windows' color roles, dark and light, around whatever accent is set;
+    // text on the accent is black or white, whichever reads.
+    void appearanceHasTheFluentRoles() {
+        const Appearance::Colors dark = Appearance::colorsFor(true, QColor("#99ebff"));
+        QCOMPARE(dark.window, QColor("#202020"));
+        QCOMPARE(dark.text, QColor("#ffffff"));
+        QCOMPARE(dark.accent, QColor("#99ebff"));
+        QCOMPARE(dark.onAccent, QColor(Qt::black));
+        const Appearance::Colors light = Appearance::colorsFor(false, QColor("#003e92"));
+        QCOMPARE(light.window, QColor("#f3f3f3"));
+        QCOMPARE(light.text, QColor("#1b1b1b"));
+        QCOMPARE(light.onAccent, QColor(Qt::white));
+        // A card stands out lighter than the window and a well sinks darker,
+        // in either mode.
+        for (const Appearance::Colors &c : {dark, light}) {
+            QVERIFY(c.card.lightness() > c.window.lightness());
+            QVERIFY(c.sunken.lightness() < c.window.lightness());
         }
     }
 
-    void themeReadsOnTheAccent() {
-        // Text on the accent is black or white, whichever reads.
-        QCOMPARE(Theme(false, QColor("#99ebff")).accentForeground(), QColor("black"));
-        QCOMPARE(Theme(true, QColor("#003e92")).accentForeground(), QColor("white"));
-        const Theme fixed(true, QColor("#003e92"));
-        QVERIFY(fixed.light());
-        QCOMPARE(fixed.background(), QColor("#f3f3f3"));
+    // Unless the app asks for a mode itself, it draws as Windows is set.
+    void appearanceFollowsWindows() {
+        Appearance appearance;
+        QCOMPARE(appearance.dark(), Appearance::systemDark());
+        QCOMPARE(appearance.accent(), Appearance::systemAccent(appearance.dark()));
+        QCOMPARE(appearance.window(), Appearance::colorsFor(appearance.dark(), appearance.accent()).window);
     }
-    void windowLoadsAndAnswersTheKeyboard() {
-        QTemporaryDir dir;
-        // A fixed theme, so the test never depends on the system's.
-        Theme theme(false, QColor("#60cdff"));
+
+    void windowRunsFromTheKeyboard() {
         Backend backend;
-
-        QQmlApplicationEngine engine;
-        QStringList warnings;
-        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
-            for (const auto &error : errors)
-                warnings << error.toString();
-        });
-        engine.rootContext()->setContextProperty("theme", &theme);
-        engine.rootContext()->setContextProperty("backend", &backend);
-        engine.load(QUrl("qrc:/relaylift/Main.qml"));
-        QVERIFY(!engine.rootObjects().isEmpty());
-        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
-        QVERIFY(window);
-        QVERIFY(QTest::qWaitForWindowExposed(window));
-        window->requestActivate();
-        QVERIFY(QTest::qWaitForWindowActive(window));
-
+        AppWindow shown(&backend);
+        QVERIFY2(shown.show(), qPrintable(shown.warnings()));
+        QQuickWindow *window = shown.window();
         // A digit registers a car call, which lights its button.
         QTest::keyClick(window, Qt::Key_4);
         QTRY_VERIFY(backend.group().car(0).carCall(3));
-        auto *button = item(window->contentItem(), "carButton3");
+        auto *button = shown.item("carButton3");
         QVERIFY(button);
         QTRY_VERIFY(button->property("lit").toBool());
 
         // A hall button registers a hall call.
-        auto *hall = item(window->contentItem(), "hallDown5");
+        auto *hall = shown.item("hallDown5");
         QVERIFY(hall);
         QTest::mouseClick(window, Qt::LeftButton, {}, hall->mapToScene(QPointF(9, 9)).toPoint());
         QTRY_VERIFY(backend.group().hallDown(5));
@@ -1751,13 +1707,13 @@ private slots:
         // The stop switch: S toggles it, and the button shows it.
         QTest::keyClick(window, Qt::Key_S);
         QVERIFY(!backend.stopSwitch());
-        QTRY_VERIFY(item(window->contentItem(), "stopSwitch")->property("lit").toBool());
+        QTRY_VERIFY(shown.item("stopSwitch")->property("lit").toBool());
         QTest::keyClick(window, Qt::Key_S);
         QVERIFY(backend.stopSwitch());
 
         // Run the machine and the indicator follows the advancer.
         backend.advance(20);
-        auto *indicator = item(window->contentItem(), "indicator0");
+        auto *indicator = shown.item("indicator0");
         QVERIFY(indicator);
         QCOMPARE(indicator->property("text").toString(), QString::number(backend.advancerFloor() + 1));
 
@@ -1770,18 +1726,18 @@ private slots:
         QTest::keyClick(window, Qt::Key_Equal);
         // 200 lb a press.
         QVERIFY(std::abs(backend.extraLoad() - 200 / 2.20462) < 1e-6);
-        QTRY_VERIFY(std::abs(item(window->contentItem(), "loadSlider")->property("value").toDouble() - backend.extraLoad()) < 1e-6);
+        QTRY_VERIFY(std::abs(shown.item("loadSlider")->property("value").toDouble() - backend.extraLoad()) < 1e-6);
 
         // Each machine loads its own selector without a warning; the
         // Westinghouse has ten floors, so 0 is a car call to the tenth.
         QTest::keyClick(window, Qt::Key_M);
         QCOMPARE(backend.profileId(), QString("westinghouse"));
-        QTRY_VERIFY(item(window->contentItem(), "advanceCarriage"));
+        QTRY_VERIFY(shown.item("advanceCarriage"));
         QTest::keyClick(window, Qt::Key_0);
         QTRY_VERIFY(backend.group().car(0).carCall(9));
         QTest::keyClick(window, Qt::Key_M);
         QCOMPARE(backend.profileId(), QString("ac"));
-        QTRY_VERIFY(item(window->contentItem(), "carTopSwitch"));
+        QTRY_VERIFY(shown.item("carTopSwitch"));
         // The all-relay car: a stepping switch for a selector, with the
         // reset and homing relays beside it, and a row of relays at every
         // landing. A click on any of them puts a hand on it: with the homing
@@ -1789,13 +1745,13 @@ private slots:
         // stepper is home, and won't leave for a call until it is let go.
         QTest::keyClick(window, Qt::Key_M);
         QCOMPARE(backend.profileId(), QString("relay"));
-        QTRY_VERIFY(item(window->contentItem(), "stepper"));
-        QTRY_VERIFY(item(window->contentItem(), "wiper"));
-        QTRY_VERIFY(item(window->contentItem(), "carInductors"));
-        QTRY_VERIFY(item(window->contentItem(), "floorRelays11"));
+        QTRY_VERIFY(shown.item("stepper"));
+        QTRY_VERIFY(shown.item("wiper"));
+        QTRY_VERIFY(shown.item("carInductors"));
+        QTRY_VERIFY(shown.item("floorRelays11"));
         {
             const Elevator &e = backend.group().car(0);
-            QQuickItem *relays = item(window->contentItem(), "stepperRelays");
+            QQuickItem *relays = shown.item("stepperRelays");
             QVERIFY(relays);
             QList<QQuickItem *> cards;
             QStringList names;
@@ -1816,7 +1772,7 @@ private slots:
             QTRY_COMPARE(e.direction(), 1);
         }
         {
-            QQuickItem *row = item(window->contentItem(), "floorRelays3");
+            QQuickItem *row = shown.item("floorRelays3");
             QVERIFY(row && !row->childItems().isEmpty());
             QQuickItem *fl = row->childItems().first();
             QTest::mouseClick(window, Qt::LeftButton, {}, fl->mapToScene(QPointF(fl->width() / 2, fl->height() / 2)).toPoint());
@@ -1826,23 +1782,23 @@ private slots:
         }
         QTest::keyClick(window, Qt::Key_M);
         QCOMPARE(backend.profileId(), QString("otis"));
-        QTRY_VERIFY(item(window->contentItem(), "advancer"));
+        QTRY_VERIFY(shown.item("advancer"));
 
         // Two cars: two shafts, and Tab selects the other.
         QTest::keyClick(window, Qt::Key_G);
         QCOMPARE(backend.carCount(), 2);
-        QTRY_VERIFY(item(window->contentItem(), "car1"));
+        QTRY_VERIFY(shown.item("car1"));
         QTest::keyClick(window, Qt::Key_Tab);
         QCOMPARE(backend.selectedCar(), 1);
         // Both cars' selectors, car stations and relay panels are shown at
         // once, and each car's buttons work its own car.
         window->resize(2540, 1400);
-        QTRY_VERIFY(item(window->contentItem(), "selectorPanel1"));
+        QTRY_VERIFY(shown.item("selectorPanel1"));
         auto visible = [](const QList<QQuickItem *> &list) {
             return std::count_if(list.begin(), list.end(), [](QQuickItem *i) { return i->isVisible(); });
         };
-        QTRY_COMPARE(visible(items(window->contentItem(), "relay_SAF")), 2);
-        const auto sixes = items(window->contentItem(), "carButton5");
+        QTRY_COMPARE(visible(shown.items("relay_SAF")), 2);
+        const auto sixes = shown.items("carButton5");
         QCOMPARE(sixes.size(), 2);
         QTest::mouseClick(window, Qt::LeftButton, {}, sixes[0]->mapToScene(QPointF(sixes[0]->width() / 2, sixes[0]->height() / 2)).toPoint());
         QTRY_VERIFY(backend.group().car(0).carCall(5));
@@ -1855,7 +1811,7 @@ private slots:
         QTest::keyClick(window, Qt::Key_P);
         QVERIFY(backend.passengersOn());
         backend.advance(60);
-        auto *dispatcher = item(window->contentItem(), "dispatcher");
+        auto *dispatcher = shown.item("dispatcher");
         QVERIFY(dispatcher && dispatcher->isVisible());
         QTest::keyClick(window, Qt::Key_P);
         QTest::keyClick(window, Qt::Key_G);
@@ -1865,15 +1821,15 @@ private slots:
         const int floors = backend.floors();
         QTest::keyClick(window, Qt::Key_PageUp);
         QCOMPARE(backend.floors(), floors + 1);
-        QTRY_VERIFY(item(window->contentItem(), QString("carButton%1").arg(floors)));
-        auto *fewer = item(window->contentItem(), "fewerFloors");
+        QTRY_VERIFY(shown.item(QString("carButton%1").arg(floors)));
+        auto *fewer = shown.item("fewerFloors");
         QVERIFY(fewer);
         QTest::mouseClick(window, Qt::LeftButton, {}, fewer->mapToScene(QPointF(fewer->width() / 2, fewer->height() / 2)).toPoint());
         QCOMPARE(backend.floors(), floors);
 
         // A click on a relay holds it in by hand; a right click wedges it
         // out; H lets go of everything.
-        auto *saf = item(window->contentItem(), "relay_SAF");
+        auto *saf = shown.item("relay_SAF");
         QVERIFY(saf);
         const QPoint center = saf->mapToScene(QPointF(saf->width() / 2, saf->height() / 2)).toPoint();
         QTest::mouseClick(window, Qt::RightButton, {}, center);
@@ -1901,7 +1857,7 @@ private slots:
         const double rated = backend.ratedSpeed();
         QTest::keyClick(window, Qt::Key_Period);
         QVERIFY(backend.ratedSpeed() > rated);
-        QTRY_VERIFY(std::abs(item(window->contentItem(), "speedSlider")->property("value").toDouble() - backend.ratedSpeed()) < 1e-9);
+        QTRY_VERIFY(std::abs(shown.item("speedSlider")->property("value").toDouble() - backend.ratedSpeed()) < 1e-9);
 
         // Brake wear and wear and tear, and breakdowns, from the keyboard;
         // a burnt coil shows on its card until the mechanic repairs it.
@@ -1910,7 +1866,7 @@ private slots:
         QTest::keyClick(window, Qt::Key_Y);
         QVERIFY(std::abs(backend.brakeWear() - 0.1) < 1e-9);
         QVERIFY(std::abs(backend.wear() - 0.2) < 1e-9);
-        QTRY_VERIFY(std::abs(item(window->contentItem(), "tearSlider")->property("value").toDouble() - 0.2) < 1e-9);
+        QTRY_VERIFY(std::abs(shown.item("tearSlider")->property("value").toDouble() - 0.2) < 1e-9);
         QVERIFY(std::abs(backend.group().car(0).wear() - 0.2) < 1e-9);
         QVERIFY(!backend.breakdowns());
         QTest::keyClick(window, Qt::Key_B);
@@ -1921,14 +1877,14 @@ private slots:
         // room with its own remedy; K sees to them all.
         {
             Elevator &e = backend.group().car(0);
-            QVERIFY(item(window->contentItem(), "breakdown0"));
-            QVERIFY(!item(window->contentItem(), "breakdown1"));
+            QVERIFY(shown.item("breakdown0"));
+            QVERIFY(!shown.item("breakdown1"));
             e.fail(Elevator::Fault::BrakeDrag);
             e.fail(Elevator::Fault::BurntCoil, e.role(Elevator::A2));
             backend.advance(0.1);
             QTRY_COMPARE(backend.faults().size(), 2);
-            QTRY_VERIFY(item(window->contentItem(), "breakdown1"));
-            QQuickItem *replace = item(window->contentItem(), "repair0");
+            QTRY_VERIFY(shown.item("breakdown1"));
+            QQuickItem *replace = shown.item("repair0");
             QVERIFY(replace && replace->isVisible());
             QTest::mouseClick(window, Qt::LeftButton, {}, replace->mapToScene(QPointF(replace->width() / 2, replace->height() / 2)).toPoint());
             QTRY_COMPARE(backend.faults().size(), 1);
@@ -1947,21 +1903,21 @@ private slots:
         QVERIFY(backend.acceleration() > ride.acceleration);
         QVERIFY(backend.deceleration() < ride.deceleration);
         QVERIFY(backend.jerk() > ride.jerk || ride.jerk >= MaxJerk);
-        QTRY_VERIFY(std::abs(item(window->contentItem(), "accelSlider")->property("value").toDouble() - backend.acceleration()) < 1e-9);
-        QTRY_VERIFY(std::abs(item(window->contentItem(), "decelSlider")->property("value").toDouble() - backend.deceleration()) < 1e-9);
+        QTRY_VERIFY(std::abs(shown.item("accelSlider")->property("value").toDouble() - backend.acceleration()) < 1e-9);
+        QTRY_VERIFY(std::abs(shown.item("decelSlider")->property("value").toDouble() - backend.deceleration()) < 1e-9);
         // The car takes the new setting once it stands.
         for (int i = 0; i < 600 && backend.group().car(0).ride().acceleration != backend.acceleration(); ++i)
             backend.advance(0.1);
         QCOMPARE(backend.group().car(0).ride().acceleration, backend.acceleration());
 
         auto *help = window->findChild<QObject *>("help");
-        QTest::keyClick(window, '?');
+        QTest::keyClick(window, Qt::Key_F1);
         QTRY_VERIFY(help->property("opened").toBool());
         // A popup animates out: `opened` drops at once, `visible` after.
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!help->property("visible").toBool());
 
-        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+        QVERIFY2(shown.clean(), qPrintable(shown.warnings()));
     }
 };
 

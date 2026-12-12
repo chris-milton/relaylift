@@ -9,9 +9,9 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\env.ps1"
 
 $root = Split-Path $PSScriptRoot -Parent
-$app = [regex]::Match((Get-Content "$root\CMakeLists.txt" -Raw), 'project\((\w+)').Groups[1].Value
-$names = @{ bigdoors = 'Big Doors'; hoist = 'Signal Control'; relaylift = 'Relay Lift' }
-$name = $names[$app] ?? $app
+$cmakeLists = Get-Content "$root\CMakeLists.txt" -Raw
+$app = [regex]::Match($cmakeLists, 'project\((\w+)').Groups[1].Value
+$name = [regex]::Match($cmakeLists, 'set\(APP_DISPLAY_NAME "([^"]+)"\)').Groups[1].Value
 
 $staticQt = if ($script:msysBin) { Join-Path (Split-Path $script:msysBin -Parent) 'qt6-static' }
 if (-not $staticQt -or -not (Test-Path "$staticQt\lib\cmake\Qt6\Qt6Config.cmake")) {
@@ -22,7 +22,7 @@ $build = "$root\build-static"
 # The libraries Qt itself uses (FreeType, HarfBuzz, libpng, zlib...) are found
 # as static archives too, not as the DLLs MSYS2 also has.
 $log = cmake -S $root -B $build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$staticQt" `
-    "-DCMAKE_FIND_LIBRARY_SUFFIXES=.a" 2>&1
+    "-DCMAKE_FIND_LIBRARY_SUFFIXES=.a" -DBUILD_TESTING=OFF 2>&1
 if ($LASTEXITCODE) { $log | Write-Host; throw "cmake configure failed" }
 cmake --build $build --target $app --parallel
 if ($LASTEXITCODE) { throw "build failed" }

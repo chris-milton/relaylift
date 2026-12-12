@@ -39,9 +39,9 @@ Item {
         x: root.railLeft
         width: root.railRight - root.railLeft
         height: root.height
-        color: theme.colors.darker_background || Qt.darker(theme.background, 1.3)
-        border.color: theme.colors.selection
-        radius: Math.min(4, theme.radius)
+        color: Appearance.sunken
+        border.color: Appearance.stroke
+        radius: Math.min(4, Appearance.cornerRadius)
     }
 
     // The slowdown band of the floor the advancer stands at: from the bar's
@@ -54,7 +54,7 @@ Item {
         width: root.barRight - root.barLeft
         y: Math.min(from, to)
         height: Math.abs(to - from)
-        color: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, root.picked("SD") ? 0.22 : 0.08)
+        color: Qt.rgba(Appearance.accent.r, Appearance.accent.g, Appearance.accent.b, root.picked("SD") ? 0.22 : 0.08)
     }
 
     // The lead screw, its thread running past as the tape turns it.
@@ -64,7 +64,7 @@ Item {
         width: 8
         height: root.height - 30
         clip: true
-        Rectangle { anchors.fill: parent; color: theme.colors.selection }
+        Rectangle { anchors.fill: parent; color: Appearance.stroke }
         Repeater {
             model: Math.max(0, Math.ceil((root.height - 30) / 6) + 2)
             delegate: Rectangle {
@@ -73,7 +73,7 @@ Item {
                 width: 12
                 height: 2
                 rotation: -25
-                color: theme.colors.muted
+                color: Appearance.textSecondary
                 y: index * 6 - 6 + ((root.car.position * root.pixelsPerMeter * 0.5) % 6 + 6) % 6
             }
         }
@@ -87,13 +87,13 @@ Item {
         height: 22
         radius: 11
         color: "transparent"
-        border.color: theme.foreground
+        border.color: Appearance.text
         border.width: 2
         Rectangle {
             anchors.centerIn: parent
             width: 2
             height: 18
-            color: theme.foreground
+            color: Appearance.text
             rotation: root.car.position * 40
         }
     }
@@ -117,7 +117,7 @@ Item {
                 y: root.yFor(bar.index * backend.floorHeight - root.car.slowdownDistance) - 1
                 width: 8
                 height: 2
-                color: bar.atAdvancer && root.direction > 0 ? theme.accent : theme.colors.muted
+                color: bar.atAdvancer && root.direction > 0 ? Appearance.accent : Appearance.textSecondary
             }
             Rectangle {
                 visible: bar.index < backend.floors - 1
@@ -125,7 +125,7 @@ Item {
                 y: root.yFor(bar.index * backend.floorHeight + root.car.slowdownDistance) - 1
                 width: 8
                 height: 2
-                color: bar.atAdvancer && root.direction < 0 ? theme.accent : theme.colors.muted
+                color: bar.atAdvancer && root.direction < 0 ? Appearance.accent : Appearance.textSecondary
             }
 
             Rectangle {
@@ -133,7 +133,7 @@ Item {
                 y: bar.level - 2
                 width: root.barRight - root.barLeft
                 height: 4
-                color: bar.atAdvancer ? theme.colors.foreground : theme.colors.muted
+                color: bar.atAdvancer ? Appearance.text : Appearance.textSecondary
                 radius: 1
             }
             Label {
@@ -141,7 +141,7 @@ Item {
                 y: bar.level - 18
                 text: (bar.index + 1).toLocaleString(Qt.locale(), 'f', 0)
                 font.pixelSize: 11
-                color: theme.colors.muted
+                color: Appearance.textSecondary
             }
 
             // The call contacts the advancer's brushes sweep: up, car, down.
@@ -163,7 +163,7 @@ Item {
         y: root.yFor(root.car.position) - 4
         width: (root.barRight - root.barLeft) * 0.55 + 20
         height: 8
-        color: theme.foreground
+        color: Appearance.text
         radius: 1
         Label {
             anchors.left: parent.right
@@ -171,7 +171,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             text: "car"
             font.pixelSize: 10
-            color: theme.foreground
+            color: Appearance.text
         }
     }
 
@@ -183,14 +183,14 @@ Item {
         y: carriageY - 5
         width: 54
         height: 10
-        color: theme.accent
+        color: Appearance.accent
         radius: 2
         Label {
             anchors.centerIn: parent
             text: "adv"
             font.pixelSize: 9
             font.bold: true
-            color: theme.accentForeground
+            color: Appearance.onAccent
         }
         // The advancer motor's armature turns while AM is in.
         Rectangle {
@@ -199,7 +199,7 @@ Item {
             width: 6
             height: 6
             radius: 3
-            color: root.picked("AM") ? theme.colors.orange : theme.colors.selection
+            color: root.picked("AM") ? Appearance.orange : Appearance.stroke
         }
     }
 
@@ -211,15 +211,15 @@ Item {
         width: 14
         height: 12
         opacity: shown ? 1 : 0
-        radius: Math.min(2, theme.radius)
-        color: lit ? theme.colors.yellow : "transparent"
-        border.color: lit ? theme.colors.yellow : theme.colors.muted
+        radius: Math.min(2, Appearance.cornerRadius)
+        color: lit ? Appearance.yellow : "transparent"
+        border.color: lit ? Appearance.yellow : Appearance.textSecondary
         Text {
             anchors.centerIn: parent
             text: contact.label
             font.pixelSize: 8
             font.bold: true
-            color: contact.lit ? theme.background : theme.colors.muted
+            color: contact.lit ? Appearance.window : Appearance.textSecondary
         }
     }
 }

@@ -154,7 +154,7 @@ The app looks and behaves like a Windows app. It uses Fluent (WinUI 3) controls,
 You need Qt 6 from [MSYS2](https://www.msys2.org)'s UCRT64 environment. In an MSYS2 shell, install it once:
 
 ```sh
-pacman -S mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,qt6-base,qt6-declarative,qt6-multimedia,qt6-tools,qt6-static}
+pacman -S mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,qt6-base,qt6-declarative,qt6-multimedia,qt6-static}
 ```
 
 Then, in PowerShell from the project folder:
@@ -168,7 +168,15 @@ bin\package.ps1 -Install    # ...and install it with a Start menu shortcut
 
 The scripts look for MSYS2 in `C:\msys64` or `D:\msys64`; set `MSYS2_ROOT` if it's somewhere else. `bin\build.ps1` and `bin\test.ps1` use MSYS2's regular (shared) Qt; `bin\package.ps1` uses its static Qt (`qt6-static`) and links everything into the exe: Qt, the compiled QML, the Fluent style and the C++ runtime.
 
-The project still builds on Linux with Qt 6 and CMake (`bin/build`, `bin/test`), with the same Fluent look.
+### Command-line options
+
+A normal launch needs none, but for screenshots and for checking the look the exe takes a few:
+
+```powershell
+& "dist\Relay Lift.exe" --color-scheme light --size 1280x800 --screenshot shot.png
+```
+
+`--color-scheme light` or `dark` draws in that mode whatever Windows is set to. `--size` sets the window's size. `--screenshot` saves the window to a PNG once it has settled (after `--settle` milliseconds, 2000 by default) and quits. The sound stays off while taking a screenshot.
 
 ## License
 

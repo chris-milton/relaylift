@@ -37,7 +37,7 @@ Item {
                 y: landing.level
                 width: root.width - x
                 height: 2
-                color: theme.colors.muted
+                color: Appearance.textSecondary
             }
             Label {
                 x: 2
@@ -81,7 +81,7 @@ Item {
                         width: 3
                         height: 3
                         radius: 1.5
-                        color: theme.colors.yellow
+                        color: Appearance.yellow
                     }
                 }
             }
@@ -105,9 +105,9 @@ Item {
 
             Rectangle {
                 anchors.fill: parent
-                color: theme.colors.darker_background || Qt.darker(theme.background, 1.3)
-                border.color: shaft.selected ? theme.accent : theme.colors.selection
-                radius: Math.min(4, theme.radius)
+                color: Appearance.sunken
+                border.color: shaft.selected ? Appearance.accent : Appearance.stroke
+                radius: Math.min(4, Appearance.cornerRadius)
             }
             MouseArea {
                 anchors.fill: parent
@@ -123,7 +123,7 @@ Item {
                     y: root.yFor(index * backend.floorHeight)
                     width: shaft.width - 12
                     height: 1
-                    color: theme.colors.selection
+                    color: Appearance.stroke
                 }
             }
 
@@ -141,12 +141,12 @@ Item {
                     Text {
                         text: "▲"
                         font.pixelSize: 8
-                        color: parent.here && shaft.lantern > 0 ? theme.colors.green : theme.colors.selection
+                        color: parent.here && shaft.lantern > 0 ? Appearance.green : Appearance.stroke
                     }
                     Text {
                         text: "▼"
                         font.pixelSize: 8
-                        color: parent.here && shaft.lantern < 0 ? theme.colors.red : theme.colors.selection
+                        color: parent.here && shaft.lantern < 0 ? Appearance.red : Appearance.stroke
                     }
                 }
             }
@@ -157,7 +157,7 @@ Item {
                 width: 6
                 height: backend.floorHeight * root.pixelsPerMeter * 0.45
                 y: root.yFor(root.topPosition - shaft.position) - height
-                color: theme.colors.muted
+                color: Appearance.textSecondary
                 radius: 1
             }
             // Hoist ropes from the overhead to the car.
@@ -165,7 +165,7 @@ Item {
                 x: (shaft.width - 12) / 2
                 width: 2
                 height: Math.max(0, car.y)
-                color: theme.colors.muted
+                color: Appearance.textSecondary
             }
 
             Rectangle {
@@ -175,14 +175,14 @@ Item {
                 width: shaft.width - 15
                 height: backend.floorHeight * root.pixelsPerMeter * 0.72
                 y: root.yFor(shaft.position) - height
-                color: theme.colors.lighter_background || theme.colors.selection
-                border.color: shaft.selected ? theme.accent : theme.foreground
-                radius: Math.min(2, theme.radius)
+                color: Appearance.card
+                border.color: shaft.selected ? Appearance.accent : Appearance.text
+                radius: Math.min(2, Appearance.cornerRadius)
 
                 Rectangle {
                     anchors.fill: parent
                     anchors.margins: 3
-                    color: Qt.rgba(theme.colors.yellow.r, theme.colors.yellow.g, theme.colors.yellow.b, 0.35)
+                    color: Qt.rgba(Appearance.yellow.r, Appearance.yellow.g, Appearance.yellow.b, 0.35)
 
                     // Riders, one dot each.
                     Flow {
@@ -195,22 +195,22 @@ Item {
                                 width: 3
                                 height: 3
                                 radius: 1.5
-                                color: theme.foreground
+                                color: Appearance.text
                             }
                         }
                     }
                     Rectangle {
                         width: parent.width / 2 * (1 - shaft.doorOpen)
                         height: parent.height
-                        color: theme.colors.muted
-                        border.color: theme.colors.selection
+                        color: Appearance.textSecondary
+                        border.color: Appearance.stroke
                     }
                     Rectangle {
                         x: parent.width - width
                         width: parent.width / 2 * (1 - shaft.doorOpen)
                         height: parent.height
-                        color: theme.colors.muted
-                        border.color: theme.colors.selection
+                        color: Appearance.textSecondary
+                        border.color: Appearance.stroke
                     }
                 }
                 Label {
@@ -219,7 +219,7 @@ Item {
                     text: shaft.index === 0 ? "A" : "B"
                     font.pixelSize: 11
                     font.bold: true
-                    color: shaft.selected ? theme.accent : theme.foreground
+                    color: shaft.selected ? Appearance.accent : Appearance.text
                 }
             }
         }
@@ -233,13 +233,13 @@ Item {
         width: root.buttonSize
         height: root.buttonSize
         radius: root.buttonSize / 2
-        color: lit ? theme.colors.yellow : "transparent"
-        border.color: lit ? theme.colors.yellow : theme.colors.muted
+        color: lit ? Appearance.yellow : "transparent"
+        border.color: lit ? Appearance.yellow : Appearance.textSecondary
         Text {
             anchors.centerIn: parent
             text: button.glyph
             font.pixelSize: root.buttonSize > 14 ? 9 : 7
-            color: button.lit ? theme.background : theme.foreground
+            color: button.lit ? Appearance.window : Appearance.text
         }
         MouseArea {
             anchors.fill: parent

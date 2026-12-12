@@ -1,5 +1,0 @@
-<RCC>
-    <qresource prefix="/">
-        <file alias="relaylift.svg">../share/relaylift.svg</file>
-    </qresource>
-</RCC>

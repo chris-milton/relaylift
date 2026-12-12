@@ -18,15 +18,15 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        radius: Math.min(6, theme.radius)
-        color: theme.colors.darker_background || Qt.darker(theme.background, 1.3)
-        border.color: theme.colors.selection
+        radius: Math.min(6, Appearance.cornerRadius)
+        color: Appearance.sunken
+        border.color: Appearance.stroke
     }
 
     Canvas {
         id: scale
         anchors.fill: parent
-        property color tick: theme.colors.muted
+        property color tick: Appearance.textSecondary
         onTickChanged: requestPaint()
         onWidthChanged: requestPaint()
         onPaint: {
@@ -56,7 +56,7 @@ Item {
         y: meter.height - 26 - length
         width: 2
         height: length
-        color: theme.accent
+        color: Appearance.accent
         transformOrigin: Item.Bottom
         rotation: -50 + meter.fraction * 100
         Behavior on rotation { SmoothedAnimation { velocity: 300 } }
@@ -67,7 +67,7 @@ Item {
         width: 8
         height: 8
         radius: 4
-        color: theme.foreground
+        color: Appearance.text
     }
 
     Label {
@@ -77,7 +77,7 @@ Item {
         text: meter.label
         elide: Text.ElideRight
         font.pixelSize: 10
-        color: theme.colors.muted
+        color: Appearance.textSecondary
     }
     Label {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -86,6 +86,6 @@ Item {
         text: meter.reading
         font.pixelSize: 12
         font.bold: true
-        color: theme.foreground
+        color: Appearance.text
     }
 }

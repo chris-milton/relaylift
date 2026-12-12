@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Relay Lift
-Comment=Simulate a vintage relay-logic elevator and its mechanical floor selector
-Exec=relaylift
-Icon=relaylift
-Terminal=false
-Categories=Education;Engineering;
-StartupWMClass=relaylift

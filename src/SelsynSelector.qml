@@ -40,9 +40,9 @@ Item {
         x: 12
         width: root.width - 24
         height: root.height
-        color: theme.colors.darker_background || Qt.darker(theme.background, 1.3)
-        border.color: theme.colors.selection
-        radius: Math.min(4, theme.radius)
+        color: Appearance.sunken
+        border.color: Appearance.stroke
+        radius: Math.min(4, Appearance.cornerRadius)
     }
 
     // The receiver motor at the head of the machine, turning with the car.
@@ -53,13 +53,13 @@ Item {
         height: 20
         radius: 10
         color: "transparent"
-        border.color: theme.foreground
+        border.color: Appearance.text
         border.width: 2
         Rectangle {
             anchors.centerIn: parent
             width: 2
             height: 16
-            color: theme.foreground
+            color: Appearance.text
             rotation: root.car.position * 40
         }
     }
@@ -70,7 +70,7 @@ Item {
         y: 24
         width: 4
         height: root.height - 30
-        color: theme.colors.muted
+        color: Appearance.textSecondary
     }
     Repeater {
         model: backend.floors
@@ -90,8 +90,8 @@ Item {
                 width: 16
                 height: 8
                 radius: 1
-                color: unit.caught ? theme.accent : unit.next ? theme.colors.orange : theme.colors.selection
-                border.color: theme.colors.muted
+                color: unit.caught ? Appearance.accent : unit.next ? Appearance.orange : Appearance.stroke
+                border.color: Appearance.textSecondary
             }
             // The lug the pawl catches.
             Rectangle {
@@ -99,14 +99,14 @@ Item {
                 y: unit.level - 1
                 width: root.advanceX - x
                 height: 2
-                color: unit.caught ? theme.accent : theme.colors.selection
+                color: unit.caught ? Appearance.accent : Appearance.stroke
             }
             Label {
                 x: root.railX - 22
                 y: unit.level - 8
                 text: (unit.index + 1).toLocaleString(Qt.locale(), 'f', 0)
                 font.pixelSize: 10
-                color: theme.colors.muted
+                color: Appearance.textSecondary
             }
             Row {
                 x: root.width - width - 16
@@ -128,7 +128,7 @@ Item {
         y: upper
         width: 2
         height: lower - upper
-        color: theme.colors.muted
+        color: Appearance.textSecondary
     }
     Rectangle {
         visible: root.gap > 0.2
@@ -138,10 +138,10 @@ Item {
         height: 16
         radius: 2
         color: root.car.pawlEngaged
-               ? Qt.rgba(theme.colors.orange.r, theme.colors.orange.g, theme.colors.orange.b,
+               ? Qt.rgba(Appearance.orange.r, Appearance.orange.g, Appearance.orange.b,
                          0.3 + 0.7 * (1 - Math.min(1, root.gap / root.car.slowdownDistance)))
                : "transparent"
-        border.color: theme.colors.orange
+        border.color: Appearance.orange
     }
 
     // The synchronous carriage, in step with the car.
@@ -152,14 +152,14 @@ Item {
         width: root.advanceX - root.syncX - 10
         height: 8
         radius: 1
-        color: theme.foreground
+        color: Appearance.text
         Label {
             anchors.left: parent.left
             anchors.leftMargin: 4
             anchors.bottom: parent.top
             text: "sync"
             font.pixelSize: 9
-            color: theme.foreground
+            color: Appearance.text
         }
     }
 
@@ -171,13 +171,13 @@ Item {
         width: 44
         height: 10
         radius: 2
-        color: theme.accent
+        color: Appearance.accent
         Label {
             anchors.centerIn: parent
             text: "adv"
             font.pixelSize: 9
             font.bold: true
-            color: theme.accentForeground
+            color: Appearance.onAccent
         }
         // The stop pawl, projected toward the rail by its relay.
         Rectangle {
@@ -185,7 +185,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             width: root.pawlOut ? 10 : 3
             height: 4
-            color: root.pawlOut ? theme.colors.orange : theme.colors.muted
+            color: root.pawlOut ? Appearance.orange : Appearance.textSecondary
             Behavior on width { NumberAnimation { duration: 60 } }
         }
         Rectangle {
@@ -195,7 +195,7 @@ Item {
             width: 6
             height: 6
             radius: 3
-            color: root.picked("AM") ? theme.colors.orange : theme.colors.selection
+            color: root.picked("AM") ? Appearance.orange : Appearance.stroke
         }
     }
 
@@ -207,15 +207,15 @@ Item {
         width: 12
         height: 11
         opacity: shown ? 1 : 0
-        radius: Math.min(2, theme.radius)
-        color: lit ? theme.colors.yellow : "transparent"
-        border.color: lit ? theme.colors.yellow : theme.colors.muted
+        radius: Math.min(2, Appearance.cornerRadius)
+        color: lit ? Appearance.yellow : "transparent"
+        border.color: lit ? Appearance.yellow : Appearance.textSecondary
         Text {
             anchors.centerIn: parent
             text: contact.label
             font.pixelSize: 7
             font.bold: true
-            color: contact.lit ? theme.background : theme.colors.muted
+            color: contact.lit ? Appearance.window : Appearance.textSecondary
         }
     }
 }

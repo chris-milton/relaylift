@@ -26,9 +26,9 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        radius: Math.min(4, theme.radius)
-        color: card.picked ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.14) : "transparent"
-        border.color: card.forced !== 0 || card.burnt ? theme.colors.red : card.picked ? theme.accent : theme.colors.selection
+        radius: Math.min(4, Appearance.cornerRadius)
+        color: card.picked ? Qt.rgba(Appearance.accent.r, Appearance.accent.g, Appearance.accent.b, 0.14) : "transparent"
+        border.color: card.forced !== 0 || card.burnt ? Appearance.red : card.picked ? Appearance.accent : Appearance.stroke
         border.width: card.forced !== 0 || card.burnt ? 2 : 1
     }
     // A hand on the armature: a wedge holding it in, or one keeping it out.
@@ -40,7 +40,7 @@ Item {
         width: card.tiny ? 6 : 8
         height: width
         rotation: 45
-        color: theme.colors.red
+        color: Appearance.red
     }
 
     // The coil and its pole face.
@@ -51,8 +51,8 @@ Item {
         width: card.tiny ? 7 : card.compact ? 10 : 14
         height: card.tiny ? 10 : card.compact ? 14 : 24
         radius: 2
-        color: card.burnt ? Qt.darker(theme.colors.red, 1.6) : card.coil ? theme.colors.orange : "transparent"
-        border.color: card.burnt ? theme.colors.red : card.coil ? theme.colors.orange : theme.colors.muted
+        color: card.burnt ? Qt.darker(Appearance.red, 1.6) : card.coil ? Appearance.orange : "transparent"
+        border.color: card.burnt ? Appearance.red : card.coil ? Appearance.orange : Appearance.textSecondary
         Column {
             anchors.centerIn: parent
             spacing: 2
@@ -61,7 +61,7 @@ Item {
                 delegate: Rectangle {
                     width: coilShape.width - 4
                     height: 1
-                    color: card.coil ? theme.background : theme.colors.muted
+                    color: card.coil ? Appearance.window : Appearance.textSecondary
                 }
             }
         }
@@ -74,7 +74,7 @@ Item {
         text: "✕"
         font.pixelSize: card.tiny ? 8 : 11
         font.bold: true
-        color: theme.colors.red
+        color: Appearance.red
     }
 
     // The armature, hinged at its foot, and the contact it carries.
@@ -88,7 +88,7 @@ Item {
             id: armature
             width: 3
             height: parent.height + 2
-            color: card.picked ? theme.accent : theme.foreground
+            color: card.picked ? Appearance.accent : Appearance.text
             transformOrigin: Item.Bottom
             rotation: card.picked ? 0 : 22
             Behavior on rotation { NumberAnimation { duration: 40 } }
@@ -100,7 +100,7 @@ Item {
             width: card.tiny ? 3 : 5
             height: width
             radius: width / 2
-            color: card.picked ? theme.accent : theme.colors.muted
+            color: card.picked ? Appearance.accent : Appearance.textSecondary
         }
     }
 
@@ -111,7 +111,7 @@ Item {
         text: card.name
         font.pixelSize: card.tiny ? 8 : card.compact ? 10 : 12
         font.bold: true
-        color: card.picked ? theme.accent : theme.foreground
+        color: card.picked ? Appearance.accent : Appearance.text
     }
 
     MouseArea {
