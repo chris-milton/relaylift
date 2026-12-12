@@ -97,158 +97,17 @@ ApplicationWindow {
     readonly property int topHeight: 262
 
     // A breakdown as the machine room lists it: what has failed, how, in
-    // full, and the mechanic's remedy.
-    function faultLabel(fault) {
-        switch (fault.kind) {
-        case "lock": return "Door lock"
-        case "coil": return "%1 coil".arg(fault.relay)
-        case "brake": return "Brake"
-        case "stepper": return "Stepper"
-        }
-        return "Breakdown"
-    }
-    function faultValue(fault) {
-        switch (fault.kind) {
-        case "lock": return "not making"
-        case "coil": return "burnt out"
-        case "brake": return "dragging"
-        case "stepper": return fault.landings > 0 ? fault.landings + (fault.landings === 1 ? " landing high" : " landings high")
-                                                  : -fault.landings + (fault.landings === -1 ? " landing low" : " landings low")
-        }
-        return "none"
-    }
-    function faultHint(fault) {
-        switch (fault.kind) {
-        case "lock": return "A door lock contact isn't making: the car won't start, and the doors reopen now and then to wipe it."
-        case "coil": return "The %1 coil has burnt out: energized, its armature stays out.".arg(fault.relay)
-        case "brake": return "The brake isn't lifting clear: it drags, and the motor heats."
-        case "stepper": return "The stepper is out of step with the car, and the controller can't tell: the reset switch at the top or bottom landing puts it right, or the mechanic by hand."
-        }
-        return ""
-    }
-    function faultAction(fault) {
-        switch (fault.kind) {
-        case "coil": return "Replace"
-        case "stepper": return "Reset"
-        }
-        return "Repair"
-    }
+    // full, and the mechanic's remedy, worded in core/descriptions.cpp.
+    // The list's placeholder line, with nothing broken, has none of them.
+    function faultLabel(fault) { return fault.label || "Breakdown" }
+    function faultValue(fault) { return fault.value || "none" }
+    function faultHint(fault) { return fault.hint || "" }
+    function faultAction(fault) { return fault.action || "Repair" }
 
-    function machineName(id) {
-        switch (id) {
-        case "otis": return "Otis, 1950s"
-        case "westinghouse": return "Westinghouse, 1960s"
-        case "ac": return "Two-speed AC"
-        case "relay": return "Stepped selector, 1960s"
-        }
-        return id
-    }
-    function machineDescription(id) {
-        switch (id) {
-        case "otis": return "Tape-driven selector with a motor-driven advancer; Ward-Leonard drive with three accelerating contactors, notched back down by the selector; inductor leveling and releveling."
-        case "westinghouse": return "Selsyn-driven selector whose advance carriage is caught by a stop pawl, the closing gap shaping a smooth slowdown; regulated generator drive."
-        case "ac": return "No MG set: a two-speed AC motor, slowed and stopped by hoistway cams, with floor relays notched on by the cams. No releveling."
-        case "relay": return "A stepping switch on the controller for a selector, notched a floor at a time by vanes in the hoistway that are all alike, and reset at the top and bottom landings; relays for the rest, with floor, stop and lantern relays at every landing; Ward-Leonard drive with five accelerating contactors and a wye-delta MG starter."
-        }
-        return ""
-    }
-
-    function describe(name, floor) {
-        const floorName = number(floor + 1)
-        if (/^[AB][0-9]+[UD]$/.test(name))
-            return (name.endsWith("U") ? "Assignment relay: the dispatcher has given the up hall call at floor %1 to car %2"
-                                       : "Assignment relay: the dispatcher has given the down hall call at floor %1 to car %2")
-                   .arg(floorName).arg(name[0])
-        if (/^[0-9]+C$/.test(name))
-            return "Car call relay for floor %1, latched by its button and released when the car answers it".arg(floorName)
-        if (/^[0-9]+U$/.test(name))
-            return "Up hall call relay for floor %1".arg(floorName)
-        if (/^[0-9]+D$/.test(name))
-            return "Down hall call relay for floor %1".arg(floorName)
-        if (/^[0-9]+FL$/.test(name))
-            return backend.selectorKind === "relay"
-                   ? "Floor relay for floor %1: picked up through the stepping switch's floor deck while the stepper stands at floor %1; lights the position indicator".arg(floorName)
-                   : "Floor relay for floor %1: notched on by the hoistway cams, it marks the floor the car is bound for".arg(floorName)
-        if (/^[0-9]+US$/.test(name))
-            return "Up stop relay for floor %1: a car call there, or an up hall call this car may answer; with the stepper notched to floor %1 going up, it picks up the stopping relay".arg(floorName)
-        if (/^[0-9]+DS$/.test(name))
-            return "Down stop relay for floor %1: a car call there, or a down hall call this car may answer; with the stepper notched to floor %1 going down, it picks up the stopping relay".arg(floorName)
-        if (/^[0-9]+UL$/.test(name))
-            return "Up lantern relay for floor %1: lights the up hall lantern there, and strikes its gong once, as the car stops to leave going up".arg(floorName)
-        if (/^[0-9]+DL$/.test(name))
-            return "Down lantern relay for floor %1: lights the down hall lantern there, and strikes its gong twice, as the car stops to leave going down".arg(floorName)
-        switch (name) {
-        case "PH": return "Phase relay: proves all three phases of the line are there, the right way round; the safety string runs through it"
-        case "MGY": return "Wye starting contactor: starts the MG set's motor in wye, on reduced current"
-        case "MGD": return "Delta running contactor: after a timed transfer, runs the MG set's motor in delta; the wye contactor drops out"
-        case "RUN": return "Run relay: a direction switch is in; feeds the high-speed relay"
-        case "BKX": return "Brake holding relay: once the brake has lifted on full voltage, cuts its coil to a holding voltage"
-        case "HS": return "High-speed relay: in from the start of a run until the slowdown; the last accelerating contactor runs through it"
-        case "4A": return "Fourth accelerating contactor: shorts the next step of field resistance; dropped by the first slowdown step relay"
-        case "5A": return "Fifth accelerating contactor: full field, rated speed; drops with the high-speed relay at the slowdown"
-        case "UV": return "Up notching relay: the car-top notching switch is on an up notching vane, about a slowdown distance below a landing; it notches the stepper up a landing. The vanes are all alike: only the stepper counts the landings"
-        case "DV": return "Down notching relay: the car-top notching switch is on a down notching vane, about a slowdown distance above a landing; it notches the stepper down a landing. The vanes are all alike: only the stepper counts the landings"
-        case "SNU": return "Up notching magnet: pulls the stepping switch's ratchet round one landing up; at the top landing the reset switch has it interrupt itself and pull again until the stepper is there too"
-        case "SND": return "Down notching magnet: pulls the stepping switch's ratchet round one landing down; at the bottom landing the reset switch has it interrupt itself and pull again until the stepper is there too"
-        case "UTR": return "Up terminal reset relay: the car is at the top landing; drives the stepper up to the top landing wherever it stands, and holds the car there until it is"
-        case "DTR": return "Down terminal reset relay: the car is at the bottom landing; drives the stepper down to the bottom landing wherever it stands, and holds the car there until it is"
-        case "HR": return "Homing relay: the car can't trust its stepper (moved on inspection, or left between landings); takes it down to the bottom landing, answering nothing, to have the stepper reset"
-        case "SV4": return "First slowdown step relay: sealed in at its vane, most of a slowdown distance out; drops the fourth accelerating contactor"
-        case "SV3": return "Second slowdown step relay: sealed in at three quarters of a slowdown distance out; drops the third accelerating contactor"
-        case "SV2": return "Third slowdown step relay: sealed in nearer the floor; drops the second accelerating contactor"
-        case "SV1": return "Last slowdown step relay: sealed in at half a slowdown distance out; drops the first accelerating contactor, down to leveling"
-        case "CA": return "Calls above relay: a call waits above the car, through the chain of floor relay contacts; sets the up preference"
-        case "CB": return "Calls below relay: a call waits below the car; sets the down preference"
-        case "UTS": return "Up terminal slowdown switch: opens near the top of the hoistway, and slows the car for the top landing if the stepper hasn't, whatever the stepper says"
-        case "DTS": return "Down terminal slowdown switch: opens near the bottom of the hoistway, and slows the car for the bottom landing if the stepper hasn't, whatever the stepper says"
-        case "DZ": return "Door zone relay: the car is within a landing's leveling vane, where the doors may open"
-        case "DOL": return "Door open limit relay: the doors are fully open; starts the dwell timer"
-        case "PE": return "Light ray relay: someone is crossing the doorway; holds the dwell timer off, and a moment after they are through"
-        case "SAF": return "Safety relay: the car stop switch, motor overload relay, governor switch, car safety switch and final limits in series"
-        case "OL": return "Motor overload relay: a thermal element that trips on a long overloaded run and stays open until it has cooled and is reset by hand"
-        case "GOV": return "Governor switch relay: the overspeed governor's switch, which opens a little below its tripping speed and stays open until reset by hand"
-        case "INS": return "Inspection relay: the car-top switch is on inspection; automatic operation is cut out and the car moves only while a button is held"
-        case "GS": return "Gate switch relay: the car door is fully closed"
-        case "DL": return "Door lock relay: the hoistway door interlocks are proved locked"
-        case "MG": return "Motor-generator starter: starts the MG set on demand and keeps it running on an idle timer"
-        case "GR": return "Generator ready relay: the MG set is up to speed"
-        case "UP": return "Up preference: there are calls above, or the lantern shows up, so the car will travel up"
-        case "DP": return "Down preference: there are calls below, or the lantern shows down, so the car will travel down"
-        case "U": return "Up direction switch: sets the drive for up travel and holds itself in until the stop"
-        case "D": return "Down direction switch: sets the drive for down travel and holds itself in until the stop"
-        case "BK": return "Brake contactor: lifts the brake while a direction switch is in"
-        case "1A": return "First accelerating contactor: shorts a step of generator field resistance, timed by its dashpot; the last to drop on the slowdown"
-        case "2A": return "Second accelerating contactor: shorts the next step of field resistance; dropped by a selector contact during the slowdown"
-        case "3A": return "Third accelerating contactor: full field, rated speed; the first to drop at the slowdown point"
-        case "F": return "Fast-winding contactor: runs the motor on its high-speed winding"
-        case "S": return "Slow-winding contactor: the slow winding brakes the car to a quarter speed for the stop, and runs it on inspection"
-        case "AM": return backend.selectorKind === "selsyn"
-                   ? "Advance motor relay: runs the advance carriage out to its lead ahead of the synchronous carriage"
-                   : "Advancer motor relay: drives the selector's advancer carriage to the next floor bar, once the doors are closed and locked and the car is ready to run"
-        case "ST": return backend.selectorKind === "relay"
-                   ? "Stopping relay: the stepper has notched to a floor whose stop relay is in, or with nothing beyond it, while the notching switch is still on its vane; the car will stop there"
-                   : "Stopping relay: the advancer's brushes found a reason to stop at their floor; the lantern there lights"
-        case "SD": return backend.selectorKind === "cams"
-                   ? "Slowdown relay: the car-top switch met the slowdown cam of a floor with a call; transfers to the slow winding"
-                   : backend.selectorKind === "relay"
-                     ? "Slowdown relay: with the stopping relay in, the car reached the floor's slowdown point, or a terminal slowdown switch opened; drops the high-speed relay and arms the slowdown steps"
-                     : "Slowdown relay: the crosshead's cam reached the floor bar's slowdown contact; starts notching the accelerating contactors out"
-        case "UPL": return "Up pawl relay: projects the stop pawl to catch the next floor-stop unit going up"
-        case "DPL": return "Down pawl relay: projects the stop pawl to catch the next floor-stop unit going down"
-        case "LU": return "Up leveling inductor relay: the car is below the landing, inside the leveling zone"
-        case "LD": return "Down leveling inductor relay: the car is above the landing, inside the leveling zone"
-        case "RL": return "Releveling relay: the ropes have let the car off the sill; after a moment to settle, it levels the car back, doors open or not"
-        case "DO": return "Door open relay: runs the door operator open"
-        case "DT": return "Door dwell timer: holds the doors open, longer for a hall call, and while people cross the sill"
-        case "DC": return "Door close relay: runs the door operator closed"
-        case "ISA": return "Car A in service: on automatic operation with its safety string made up; the dispatcher may give it calls"
-        case "ISB": return "Car B in service: on automatic operation with its safety string made up; the dispatcher may give it calls"
-        case "PA": return "Car A parked at the lobby: it leaves hall calls to the free car"
-        case "PB": return "Car B parked at the lobby: it leaves hall calls to the free car"
-        case "HT": return "Hall call timer: when calls have waited 20 seconds with a car parked, the dispatcher brings the parked car in too"
-        }
-        return ""
-    }
+    // The machines and relays in words, shared with the terminal version.
+    function machineName(id) { return backend.machineName(id) }
+    function machineDescription(id) { return backend.machineDescription(id) }
+    function describe(name, floor) { return backend.describe(name, floor) }
 
     // Single keys are free for shortcuts: nothing in the window takes typing.
     Shortcut { sequence: "?"; onActivated: help.opened ? help.close() : help.open() }

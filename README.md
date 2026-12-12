@@ -149,6 +149,47 @@ The hall buttons, the car station, the relays, the machine room's reset buttons,
 
 The app looks and behaves like a Windows app. It uses Fluent (WinUI 3) controls, follows your light or dark mode and accent color from **Settings > Personalization > Colors** (and switches live when you change them), and has Windows 11's rounded corners. It has a menu bar, opens **Keyboard Shortcuts** on `F1`, closes with `Alt+F4`, and remembers its window size and position between runs. It's in US English.
 
+## The terminal version
+
+`relaylift-tui.exe` runs the same simulation in a terminal: the same four machines, one car or two, every relay, with the same descriptions, faults and sequence log. It doesn't animate the car or the selector. Instead, each relay is drawn as a mark for its state, and the car's position, selector and machine room are shown as numbers.
+
+- **Hoistway.** A row for each landing, top floor first: the floor number (click it for a car call), the hall buttons (click ▲ or ▼), the hall call relays, the dispatcher's assignment relays when there are two cars, and the selected car's relays for that landing (its car call relay, plus the floor, stop and lantern relays on the machines that have them). Each car is drawn in its shaft at the landing it's nearest, in green while its doors are open.
+- **Relays.** The selected car's other relays in rows by job (safety, drive, selector, doors, stepping switch), plus the dispatcher's own relays when there are two cars.
+- **Car, Machine room and Sequence.** The same readings as the window's panels, and every relay as it picks up and drops out, latest first.
+- **The line at the bottom.** What the relay under the mouse, or under the cursor, does and how it stands now.
+
+| Mark | Relay |
+| :---: | :--- |
+| `○` | Dropped out |
+| `◐` | Coil on, picking up |
+| `●` | Picked up |
+| `◑` | Coil off, dropping out |
+| `■` / `□` | Held in / wedged out by hand |
+| `✕` | Coil burnt out |
+
+The keys are the window's, typed: `w` is more rope wear and `W` (`Shift+W`) less, and so on. These are different:
+
+| Key | Action |
+| :--- | :--- |
+| `←` `↑` `↓` `→` | Move the cursor to another relay |
+| `Enter` / `Del` | Hold the cursor's relay in / wedge it out (press again to let go) |
+| Click / right-click | The same on any relay. Hover over one to read about it |
+| `:` | Type calls, then `Enter`: `c12` is a car call to floor 12, `u3` an up and `d7` a down hall call; `c5 u3 d7` places all three |
+| `Ctrl+↑` / `Ctrl+↓` (held) | Run up or down on inspection. A terminal can't tell when a key is let go, so the car stops just after the key stops repeating |
+| `V` | In a narrow terminal, switch between the car's readings and the machine room |
+| `Q` | Quit |
+
+There's no sound, so there's no `A`. Hall calls are made with `:` or by clicking, since terminals don't pass `Ctrl+1` or `Alt+1` through. Every relay fits in Windows Terminal's default 120×30. From 150 columns, the car's readings and the machine room are shown together.
+
+`bin\package.ps1` builds it as **`dist\relaylift-tui.exe`**, again a single exe with nothing else to install. `-Install` puts it beside the app, with a **Relay Lift (terminal)** shortcut in the Start menu. To use a different terminal, run it from that terminal. It takes a few options:
+
+```powershell
+dist\relaylift-tui.exe --machine relay --cars 2 --floors 16
+dist\relaylift-tui.exe --machine otis --calls "c5 u3" --seconds 4 --snapshot 160x45
+```
+
+`--machine` is `otis`, `westinghouse`, `ac` or `relay` (the stepped selector). `--cars` is 1 or 2, and `--floors` from 2 to 20. `--calls` places calls at the start, written as at the `:` prompt, and `--seconds` runs the machine that long first. `--snapshot` prints one frame of that many columns and rows as plain text and quits, which is handy for checking the layout.
+
 ## Building
 
 You need Qt 6 from [MSYS2](https://www.msys2.org)'s UCRT64 environment. In an MSYS2 shell, install it once:
@@ -162,11 +203,13 @@ Then, in PowerShell from the project folder:
 ```powershell
 bin\build.ps1               # build into build-win\
 bin\test.ps1                # build and run the tests
-bin\package.ps1             # build the standalone dist\Relay Lift.exe
-bin\package.ps1 -Install    # ...and install it with a Start menu shortcut
+bin\package.ps1             # build the standalone dist\Relay Lift.exe and dist\relaylift-tui.exe
+bin\package.ps1 -Install    # ...and install them with Start menu shortcuts
 ```
 
 The scripts look for MSYS2 in `C:\msys64` or `D:\msys64`; set `MSYS2_ROOT` if it's somewhere else. `bin\build.ps1` and `bin\test.ps1` use MSYS2's regular (shared) Qt; `bin\package.ps1` uses its static Qt (`qt6-static`) and links everything into the exe: Qt, the compiled QML, the Fluent style and the C++ runtime.
+
+The relay simulation itself is in `core\`, plain C++ with no Qt, and both programs share it. The window is `src\`, and the terminal version is `tui\`, built on [FTXUI](https://github.com/ArthurSonzogni/FTXUI) (MIT), which CMake downloads at a fixed version the first time it configures and links into the exe.
 
 ### Command-line options
 

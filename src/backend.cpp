@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "descriptions.h"
 #include "sound.h"
 
 namespace {
@@ -27,7 +28,8 @@ const char *groupName(RelayGroup group) {
     return "";
 }
 
-QVariantList describe(const RelayBank &bank) {
+// Each relay on a panel, for the window to lay out.
+QVariantList relayList(const RelayBank &bank) {
     QVariantList list;
     for (const auto &relay : bank.relays())
         list.append(QVariantMap{{"name", QString::fromStdString(relay.name)},
@@ -336,16 +338,33 @@ void Backend::repairFault(const QString &kind, int relay) {
 QVariantList Backend::faults() const {
     QVariantList list;
     const Elevator &e = car();
-    if (e.doorLockFault())
-        list.append(QVariantMap{{"kind", "lock"}});
-    for (int relay : e.burntRelays())
-        list.append(QVariantMap{
-            {"kind", "coil"}, {"relay", QString::fromStdString(e.bank().relays()[relay].name)}, {"index", relay}});
-    if (e.brakeDragging())
-        list.append(QVariantMap{{"kind", "brake"}});
-    if (e.stepperError() != 0)
-        list.append(QVariantMap{{"kind", "stepper"}, {"landings", e.stepperError()}});
+    for (const FaultText &fault : describeFaults(e)) {
+        QVariantMap map{{"kind", QString::fromStdString(fault.kind)},
+                        {"label", QString::fromStdString(fault.label)},
+                        {"value", QString::fromStdString(fault.value)},
+                        {"hint", QString::fromStdString(fault.hint)},
+                        {"action", QString::fromStdString(fault.action)}};
+        if (fault.relay >= 0) {
+            map["relay"] = QString::fromStdString(e.bank().relays()[fault.relay].name);
+            map["index"] = fault.relay;
+        }
+        if (fault.landings != 0)
+            map["landings"] = fault.landings;
+        list.append(map);
+    }
     return list;
+}
+
+QString Backend::describe(const QString &name, int floor) const {
+    return QString::fromStdString(relayDescription(name.toStdString(), floor, m_group.profile().selector));
+}
+
+QString Backend::machineName(const QString &id) const {
+    return QString::fromStdString(::machineName(id.toStdString()));
+}
+
+QString Backend::machineDescription(const QString &id) const {
+    return QString::fromStdString(::machineDescription(id.toStdString()));
 }
 
 void Backend::togglePassengers() {
@@ -525,8 +544,8 @@ void Backend::rebuild() {
         m_group.car(c).setWear(m_wear[c]);
     }
     for (int c = 0; c < 2; ++c)
-        m_relays[c] = c < m_group.carCount() ? describe(m_group.car(c).bank()) : QVariantList{};
-    m_groupRelays = describe(m_group.bank());
+        m_relays[c] = c < m_group.carCount() ? relayList(m_group.car(c).bank()) : QVariantList{};
+    m_groupRelays = relayList(m_group.bank());
     m_dispatchRows.clear();
     if (m_group.carCount() > 1) {
         for (int c = 0; c < 2; ++c) {

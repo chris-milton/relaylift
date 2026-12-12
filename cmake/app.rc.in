@@ -20,7 +20,7 @@ BEGIN
             VALUE "FileDescription", "@APP_DISPLAY_NAME@"
             VALUE "FileVersion", "@PROJECT_VERSION@"
             VALUE "InternalName", "@PROJECT_NAME@"
-            VALUE "OriginalFilename", "@APP_DISPLAY_NAME@.exe"
+            VALUE "OriginalFilename", "@APP_FILE_NAME@"
             VALUE "ProductName", "@APP_DISPLAY_NAME@"
             VALUE "ProductVersion", "@PROJECT_VERSION@"
         END

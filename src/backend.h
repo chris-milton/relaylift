@@ -314,6 +314,11 @@ public:
     // anything moves, and not while paused.
     bool clockRunning() const { return m_running; }
 
+    // What a relay, a machine is, in words (core/descriptions.h).
+    Q_INVOKABLE QString describe(const QString &name, int floor) const;
+    Q_INVOKABLE QString machineName(const QString &id) const;
+    Q_INVOKABLE QString machineDescription(const QString &id) const;
+
     Q_INVOKABLE void carCall(int floor);
     Q_INVOKABLE void hallCall(int floor, int direction);
     Q_INVOKABLE void doorOpen();

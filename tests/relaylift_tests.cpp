@@ -1909,6 +1909,15 @@ private slots:
             backend.advance(0.1);
             QTRY_COMPARE(backend.faults().size(), 2);
             QTRY_VERIFY(shown.item("breakdown1"));
+            // Each in words, with its remedy (core/descriptions.cpp).
+            for (const QVariant &f : backend.faults()) {
+                const QVariantMap fault = f.toMap();
+                QVERIFY(!fault["label"].toString().isEmpty());
+                QVERIFY(!fault["value"].toString().isEmpty());
+                QVERIFY(!fault["action"].toString().isEmpty());
+            }
+            // Burnt coils come before the brake, as they always have.
+            QCOMPARE(backend.faults().value(0).toMap()["relay"].toString(), QString("2A"));
             QQuickItem *replace = shown.item("repair0");
             QVERIFY(replace && replace->isVisible());
             QTest::mouseClick(window, Qt::LeftButton, {}, replace->mapToScene(QPointF(replace->width() / 2, replace->height() / 2)).toPoint());
@@ -1917,6 +1926,16 @@ private slots:
             QTest::keyClick(window, Qt::Key_K);
             QTRY_COMPARE(backend.faults().size(), 0);
             QVERIFY(!e.brakeDragging());
+        }
+        // The relays and machines in words, which the window's own functions
+        // get from the core, as the terminal version does.
+        {
+            QVariant said;
+            QVERIFY(QMetaObject::invokeMethod(window, "describe", Q_RETURN_ARG(QVariant, said),
+                                              Q_ARG(QVariant, QString("SAF")), Q_ARG(QVariant, -1)));
+            QVERIFY(said.toString().startsWith("Safety relay"));
+            QVERIFY(QMetaObject::invokeMethod(window, "machineName", Q_RETURN_ARG(QVariant, said), Q_ARG(QVariant, QString("otis"))));
+            QCOMPARE(said.toString(), QString("Otis, 1950s"));
         }
 
         // Acceleration, deceleration and jerk, from the keyboard, with the
