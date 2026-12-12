@@ -403,8 +403,8 @@ void Backend::releaseRelays() {
     publish();
 }
 
-void Backend::setRatedSpeed(double metresPerSecond) {
-    m_group.setRatedSpeed(metresPerSecond);
+void Backend::setRatedSpeed(double metersPerSecond) {
+    m_group.setRatedSpeed(metersPerSecond);
     wake();
     emit controlsChanged();
 }

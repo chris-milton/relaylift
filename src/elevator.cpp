@@ -7,7 +7,7 @@ namespace {
 constexpr double DeadZone = 0.006;          // the leveling inductors' band
 constexpr double RelevelThreshold = 0.010;  // how far off the sill before releveling
 constexpr double PatternFloor = 0.234;      // m, where the slowdown pattern meets leveling
-constexpr double RopeCompliance = 2.6e-8;   // m of stretch per newton per metre of rope
+constexpr double RopeCompliance = 2.6e-8;   // m of stretch per newton per meter of rope
 constexpr double MachineInertia = 800.0;    // kg, the sheave, motor armature and drum, at the ropes
 constexpr double FinalLimit = 0.15;         // m past a terminal landing
 constexpr double Buffer = 0.30;             // m past a terminal landing, where the car lands on the buffer
@@ -92,14 +92,14 @@ void RelayBank::update(double dt, double time, int bank, std::vector<RelayEvent>
             }
             continue;
         }
-        const bool energised = relay.coil && !relay.burnt;
-        if (energised == relay.picked) {
+        const bool energized = relay.coil && !relay.burnt;
+        if (energized == relay.picked) {
             relay.timer = 0;
             continue;
         }
         relay.timer += dt;
-        if (relay.timer >= (energised ? relay.pickup : relay.dropout) * m_sluggish) {
-            relay.picked = energised;
+        if (relay.timer >= (energized ? relay.pickup : relay.dropout) * m_sluggish) {
+            relay.picked = energized;
             relay.timer = 0;
             events.push_back({time, bank, int(i), relay.picked});
         }
@@ -1179,7 +1179,7 @@ void Elevator::protection(double dt) {
 
 // With the car standing at a landing, answer what is registered there: the car
 // call, and the hall call for the way the car came in or will now leave. The
-// call-cancelling brush for the car's direction resets each call relay.
+// call-canceling brush for the car's direction resets each call relay.
 void Elevator::answerAtFloor() {
     if (direction() != 0 || std::abs(m_speed) > 0.001)
         return;
@@ -1316,7 +1316,7 @@ void Elevator::evaluateCoils(double dt) {
     const Profile &p = m_profile;
     const double H = p.floorHeight;
     const double S = slowdownDistance();
-    auto coil = [this](Role role, bool energised) { m_bank.coil(m_role[role], energised); };
+    auto coil = [this](Role role, bool energized) { m_bank.coil(m_role[role], energized); };
     const int dir = direction();
     const bool inspecting = picked(INS);
     const bool run = normalRun();
@@ -1850,7 +1850,7 @@ void Elevator::evaluateCoils(double dt) {
         coil(RL, settled && std::abs(floorError) > (releveling ? DeadZone : RelevelThreshold));
     }
 
-    // Leveling inductors on the car top, energised once slowing for a stop
+    // Leveling inductors on the car top, energized once slowing for a stop
     // (or releveling); the iron plate at the landing opens them inside the
     // dead zone.
     if (has(LU)) {

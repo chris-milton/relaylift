@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
+import QtQuick.Controls.FluentWinUI3
 
 // The hoistway in elevation: the landings with their hall buttons and
 // waiting passengers, and a shaft for each car, with its doors, lanterns and
@@ -11,12 +11,12 @@ Item {
     readonly property real topPosition: (backend.floors - 1) * backend.floorHeight
     // The car's floor sits on the landing line; the space above the top
     // landing is the overhead.
-    readonly property real metres: topPosition + backend.floorHeight * 1.15
-    readonly property real pixelsPerMetre: (height - 12) / metres
-    function yFor(position) { return 6 + (metres - position) * pixelsPerMetre - backend.floorHeight * 0.15 * pixelsPerMetre }
+    readonly property real meters: topPosition + backend.floorHeight * 1.15
+    readonly property real pixelsPerMeter: (height - 12) / meters
+    function yFor(position) { return 6 + (meters - position) * pixelsPerMeter - backend.floorHeight * 0.15 * pixelsPerMeter }
 
     // The hall buttons shrink to fit a tall building's landings.
-    readonly property int buttonSize: Math.max(11, Math.min(18, Math.floor((backend.floorHeight * pixelsPerMetre - 7) / 2)))
+    readonly property int buttonSize: Math.max(11, Math.min(18, Math.floor((backend.floorHeight * pixelsPerMeter - 7) / 2)))
     readonly property real shaftsLeft: 64
     readonly property real shaftGap: 6
     readonly property real shaftWidth: Math.max(44, (width - shaftsLeft - 4 - shaftGap * (backend.carCount - 1)) / backend.carCount)
@@ -136,7 +136,7 @@ Item {
                     // standing at), lit from the selector as the car slows.
                     readonly property bool here: index === (backend.carIndicators[shaft.index] || 0)
                     x: 4
-                    y: root.yFor(index * backend.floorHeight) - backend.floorHeight * root.pixelsPerMetre * 0.72 - 12
+                    y: root.yFor(index * backend.floorHeight) - backend.floorHeight * root.pixelsPerMeter * 0.72 - 12
                     spacing: 2
                     Text {
                         text: "▲"
@@ -151,11 +151,11 @@ Item {
                 }
             }
 
-            // Counterweight, travelling the other way.
+            // Counterweight, traveling the other way.
             Rectangle {
                 x: shaft.width - 9
                 width: 6
-                height: backend.floorHeight * root.pixelsPerMetre * 0.45
+                height: backend.floorHeight * root.pixelsPerMeter * 0.45
                 y: root.yFor(root.topPosition - shaft.position) - height
                 color: theme.colors.muted
                 radius: 1
@@ -173,7 +173,7 @@ Item {
                 objectName: "car" + shaft.index
                 x: 3
                 width: shaft.width - 15
-                height: backend.floorHeight * root.pixelsPerMetre * 0.72
+                height: backend.floorHeight * root.pixelsPerMeter * 0.72
                 y: root.yFor(shaft.position) - height
                 color: theme.colors.lighter_background || theme.colors.selection
                 border.color: shaft.selected ? theme.accent : theme.foreground

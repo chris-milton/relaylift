@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
+import QtQuick.Controls.FluentWinUI3
 import QtQuick.Layouts
 import QtQml
 
@@ -13,19 +13,46 @@ ApplicationWindow {
     visible: true
     title: "Relay Lift"
     color: theme.background
+    palette.accent: theme.accent
 
-    Material.theme: theme.light ? Material.Light : Material.Dark
-    Material.accent: theme.accent
-    Material.background: theme.background
-    Material.foreground: theme.foreground
+    menuBar: MenuBar {
+        Menu {
+            title: "&File"
+            Action { text: "&Reset the Machine"; shortcut: "Ctrl+R"; onTriggered: backend.reset() }
+            MenuSeparator {}
+            Action { text: "E&xit"; onTriggered: win.close() }
+        }
+        Menu {
+            title: "&Machine"
+            Action { text: "&Pause or Resume"; shortcut: "Space"; onTriggered: backend.togglePause() }
+            Action { text: "&Sound"; shortcut: "A"; checkable: true; checked: backend.soundOn; onTriggered: backend.setSoundOn(checked) }
+            MenuSeparator {}
+            Action { text: "Take Your &Hands Off Every Relay"; shortcut: "H"; onTriggered: backend.releaseRelays() }
+        }
+        Menu {
+            title: "&Help"
+            Action { text: "&Keyboard Shortcuts"; shortcut: "F1"; onTriggered: help.opened ? help.close() : help.open() }
+            MenuSeparator {}
+            Action { text: "&About Relay Lift"; onTriggered: about.open() }
+        }
+    }
 
-    readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
+    // Opens where it was last closed, at the same size, maximized if it was.
+    WindowState { window: win }
+
+    AboutDialog {
+        id: about
+        appName: win.title
+        description: "A relay-logic elevator and its mechanical floor selector, simulated relay by relay, from the hall buttons to the motor-generator drive."
+        onClosed: content.forceActiveFocus()
+    }
+
     readonly property int headerHeight: 50
     readonly property var groups: [
-        { key: "safety", title: qsTr("Safety and power") },
-        { key: "drive", title: qsTr("Direction and drive") },
-        { key: "selector", title: qsTr("Selector and stopping") },
-        { key: "doors", title: qsTr("Doors") }
+        { key: "safety", title: "Safety and power" },
+        { key: "drive", title: "Direction and drive" },
+        { key: "selector", title: "Selector and stopping" },
+        { key: "doors", title: "Doors" }
     ]
     readonly property bool anyForced: backend.groupForced.some(f => f !== 0)
                                       || backend.cars.slice(0, backend.carCount).some(car => car.relayForced.some(f => f !== 0))
@@ -65,55 +92,55 @@ ApplicationWindow {
     // full, and the mechanic's remedy.
     function faultLabel(fault) {
         switch (fault.kind) {
-        case "lock": return qsTr("Door lock")
-        case "coil": return qsTr("%1 coil").arg(fault.relay)
-        case "brake": return qsTr("Brake")
-        case "stepper": return qsTr("Stepper")
+        case "lock": return "Door lock"
+        case "coil": return "%1 coil".arg(fault.relay)
+        case "brake": return "Brake"
+        case "stepper": return "Stepper"
         }
-        return qsTr("Breakdown")
+        return "Breakdown"
     }
     function faultValue(fault) {
         switch (fault.kind) {
-        case "lock": return qsTr("not making")
-        case "coil": return qsTr("burnt out")
-        case "brake": return qsTr("dragging")
-        case "stepper": return fault.landings > 0 ? qsTr("%Ln landings high", "", fault.landings)
-                                                  : qsTr("%Ln landings low", "", -fault.landings)
+        case "lock": return "not making"
+        case "coil": return "burnt out"
+        case "brake": return "dragging"
+        case "stepper": return fault.landings > 0 ? fault.landings + (fault.landings === 1 ? " landing high" : " landings high")
+                                                  : -fault.landings + (fault.landings === -1 ? " landing low" : " landings low")
         }
-        return qsTr("none")
+        return "none"
     }
     function faultHint(fault) {
         switch (fault.kind) {
-        case "lock": return qsTr("A door lock contact isn't making: the car won't start, and the doors reopen now and then to wipe it.")
-        case "coil": return qsTr("The %1 coil has burnt out: energised, its armature stays out.").arg(fault.relay)
-        case "brake": return qsTr("The brake isn't lifting clear: it drags, and the motor heats.")
-        case "stepper": return qsTr("The stepper is out of step with the car, and the controller can't tell: the reset switch at the top or bottom landing puts it right, or the mechanic by hand.")
+        case "lock": return "A door lock contact isn't making: the car won't start, and the doors reopen now and then to wipe it."
+        case "coil": return "The %1 coil has burnt out: energized, its armature stays out.".arg(fault.relay)
+        case "brake": return "The brake isn't lifting clear: it drags, and the motor heats."
+        case "stepper": return "The stepper is out of step with the car, and the controller can't tell: the reset switch at the top or bottom landing puts it right, or the mechanic by hand."
         }
         return ""
     }
     function faultAction(fault) {
         switch (fault.kind) {
-        case "coil": return qsTr("Replace")
-        case "stepper": return qsTr("Reset")
+        case "coil": return "Replace"
+        case "stepper": return "Reset"
         }
-        return qsTr("Repair")
+        return "Repair"
     }
 
     function machineName(id) {
         switch (id) {
-        case "otis": return qsTr("Otis, 1950s")
-        case "westinghouse": return qsTr("Westinghouse, 1960s")
-        case "ac": return qsTr("Two-speed AC")
-        case "relay": return qsTr("Stepped selector, 1960s")
+        case "otis": return "Otis, 1950s"
+        case "westinghouse": return "Westinghouse, 1960s"
+        case "ac": return "Two-speed AC"
+        case "relay": return "Stepped selector, 1960s"
         }
         return id
     }
     function machineDescription(id) {
         switch (id) {
-        case "otis": return qsTr("Tape-driven selector with a motor-driven advancer; Ward-Leonard drive with three accelerating contactors, notched back down by the selector; inductor leveling and releveling.")
-        case "westinghouse": return qsTr("Selsyn-driven selector whose advance carriage is caught by a stop pawl, the closing gap shaping a smooth slowdown; regulated generator drive.")
-        case "ac": return qsTr("No MG set: a two-speed AC motor, slowed and stopped by hoistway cams, with floor relays notched on by the cams. No releveling.")
-        case "relay": return qsTr("A stepping switch on the controller for a selector, notched a floor at a time by vanes in the hoistway that are all alike, and reset at the top and bottom landings; relays for the rest, with floor, stop and lantern relays at every landing; Ward-Leonard drive with five accelerating contactors and a wye-delta MG starter.")
+        case "otis": return "Tape-driven selector with a motor-driven advancer; Ward-Leonard drive with three accelerating contactors, notched back down by the selector; inductor leveling and releveling."
+        case "westinghouse": return "Selsyn-driven selector whose advance carriage is caught by a stop pawl, the closing gap shaping a smooth slowdown; regulated generator drive."
+        case "ac": return "No MG set: a two-speed AC motor, slowed and stopped by hoistway cams, with floor relays notched on by the cams. No releveling."
+        case "relay": return "A stepping switch on the controller for a selector, notched a floor at a time by vanes in the hoistway that are all alike, and reset at the top and bottom landings; relays for the rest, with floor, stop and lantern relays at every landing; Ward-Leonard drive with five accelerating contactors and a wye-delta MG starter."
         }
         return ""
     }
@@ -121,111 +148,108 @@ ApplicationWindow {
     function describe(name, floor) {
         const floorName = number(floor + 1)
         if (/^[AB][0-9]+[UD]$/.test(name))
-            return (name.endsWith("U") ? qsTr("Assignment relay: the dispatcher has given the up hall call at floor %1 to car %2")
-                                       : qsTr("Assignment relay: the dispatcher has given the down hall call at floor %1 to car %2"))
+            return (name.endsWith("U") ? "Assignment relay: the dispatcher has given the up hall call at floor %1 to car %2"
+                                       : "Assignment relay: the dispatcher has given the down hall call at floor %1 to car %2")
                    .arg(floorName).arg(name[0])
         if (/^[0-9]+C$/.test(name))
-            return qsTr("Car call relay for floor %1, latched by its button and released when the car answers it").arg(floorName)
+            return "Car call relay for floor %1, latched by its button and released when the car answers it".arg(floorName)
         if (/^[0-9]+U$/.test(name))
-            return qsTr("Up hall call relay for floor %1").arg(floorName)
+            return "Up hall call relay for floor %1".arg(floorName)
         if (/^[0-9]+D$/.test(name))
-            return qsTr("Down hall call relay for floor %1").arg(floorName)
+            return "Down hall call relay for floor %1".arg(floorName)
         if (/^[0-9]+FL$/.test(name))
             return backend.selectorKind === "relay"
-                   ? qsTr("Floor relay for floor %1: picked up through the stepping switch's floor deck while the stepper stands at floor %1; lights the position indicator").arg(floorName)
-                   : qsTr("Floor relay for floor %1: notched on by the hoistway cams, it marks the floor the car is bound for").arg(floorName)
+                   ? "Floor relay for floor %1: picked up through the stepping switch's floor deck while the stepper stands at floor %1; lights the position indicator".arg(floorName)
+                   : "Floor relay for floor %1: notched on by the hoistway cams, it marks the floor the car is bound for".arg(floorName)
         if (/^[0-9]+US$/.test(name))
-            return qsTr("Up stop relay for floor %1: a car call there, or an up hall call this car may answer; with the stepper notched to floor %1 going up, it picks up the stopping relay").arg(floorName)
+            return "Up stop relay for floor %1: a car call there, or an up hall call this car may answer; with the stepper notched to floor %1 going up, it picks up the stopping relay".arg(floorName)
         if (/^[0-9]+DS$/.test(name))
-            return qsTr("Down stop relay for floor %1: a car call there, or a down hall call this car may answer; with the stepper notched to floor %1 going down, it picks up the stopping relay").arg(floorName)
+            return "Down stop relay for floor %1: a car call there, or a down hall call this car may answer; with the stepper notched to floor %1 going down, it picks up the stopping relay".arg(floorName)
         if (/^[0-9]+UL$/.test(name))
-            return qsTr("Up lantern relay for floor %1: lights the up hall lantern there, and strikes its gong once, as the car stops to leave going up").arg(floorName)
+            return "Up lantern relay for floor %1: lights the up hall lantern there, and strikes its gong once, as the car stops to leave going up".arg(floorName)
         if (/^[0-9]+DL$/.test(name))
-            return qsTr("Down lantern relay for floor %1: lights the down hall lantern there, and strikes its gong twice, as the car stops to leave going down").arg(floorName)
+            return "Down lantern relay for floor %1: lights the down hall lantern there, and strikes its gong twice, as the car stops to leave going down".arg(floorName)
         switch (name) {
-        case "PH": return qsTr("Phase relay: proves all three phases of the line are there, the right way round; the safety string runs through it")
-        case "MGY": return qsTr("Wye starting contactor: starts the MG set's motor in wye, on reduced current")
-        case "MGD": return qsTr("Delta running contactor: after a timed transfer, runs the MG set's motor in delta; the wye contactor drops out")
-        case "RUN": return qsTr("Run relay: a direction switch is in; feeds the high-speed relay")
-        case "BKX": return qsTr("Brake holding relay: once the brake has lifted on full voltage, cuts its coil to a holding voltage")
-        case "HS": return qsTr("High-speed relay: in from the start of a run until the slowdown; the last accelerating contactor runs through it")
-        case "4A": return qsTr("Fourth accelerating contactor: shorts the next step of field resistance; dropped by the first slowdown step relay")
-        case "5A": return qsTr("Fifth accelerating contactor: full field, rated speed; drops with the high-speed relay at the slowdown")
-        case "UV": return qsTr("Up notching relay: the car-top notching switch is on an up notching vane, about a slowdown distance below a landing; it notches the stepper up a landing. The vanes are all alike: only the stepper counts the landings")
-        case "DV": return qsTr("Down notching relay: the car-top notching switch is on a down notching vane, about a slowdown distance above a landing; it notches the stepper down a landing. The vanes are all alike: only the stepper counts the landings")
-        case "SNU": return qsTr("Up notching magnet: pulls the stepping switch's ratchet round one landing up; at the top landing the reset switch has it interrupt itself and pull again until the stepper is there too")
-        case "SND": return qsTr("Down notching magnet: pulls the stepping switch's ratchet round one landing down; at the bottom landing the reset switch has it interrupt itself and pull again until the stepper is there too")
-        case "UTR": return qsTr("Up terminal reset relay: the car is at the top landing; drives the stepper up to the top landing wherever it stands, and holds the car there until it is")
-        case "DTR": return qsTr("Down terminal reset relay: the car is at the bottom landing; drives the stepper down to the bottom landing wherever it stands, and holds the car there until it is")
-        case "HR": return qsTr("Homing relay: the car can't trust its stepper (moved on inspection, or left between landings); takes it down to the bottom landing, answering nothing, to have the stepper reset")
-        case "SV4": return qsTr("First slowdown step relay: sealed in at its vane, most of a slowdown distance out; drops the fourth accelerating contactor")
-        case "SV3": return qsTr("Second slowdown step relay: sealed in at three quarters of a slowdown distance out; drops the third accelerating contactor")
-        case "SV2": return qsTr("Third slowdown step relay: sealed in nearer the floor; drops the second accelerating contactor")
-        case "SV1": return qsTr("Last slowdown step relay: sealed in at half a slowdown distance out; drops the first accelerating contactor, down to leveling")
-        case "CA": return qsTr("Calls above relay: a call waits above the car, through the chain of floor relay contacts; sets the up preference")
-        case "CB": return qsTr("Calls below relay: a call waits below the car; sets the down preference")
-        case "UTS": return qsTr("Up terminal slowdown switch: opens near the top of the hoistway, and slows the car for the top landing if the stepper hasn't, whatever the stepper says")
-        case "DTS": return qsTr("Down terminal slowdown switch: opens near the bottom of the hoistway, and slows the car for the bottom landing if the stepper hasn't, whatever the stepper says")
-        case "DZ": return qsTr("Door zone relay: the car is within a landing's leveling vane, where the doors may open")
-        case "DOL": return qsTr("Door open limit relay: the doors are fully open; starts the dwell timer")
-        case "PE": return qsTr("Light ray relay: someone is crossing the doorway; holds the dwell timer off, and a moment after they are through")
-        case "SAF": return qsTr("Safety relay: the car stop switch, motor overload relay, governor switch, car safety switch and final limits in series")
-        case "OL": return qsTr("Motor overload relay: a thermal element that trips on a long overloaded run and stays open until it has cooled and is reset by hand")
-        case "GOV": return qsTr("Governor switch relay: the overspeed governor's switch, which opens a little below its tripping speed and stays open until reset by hand")
-        case "INS": return qsTr("Inspection relay: the car-top switch is on inspection; automatic operation is cut out and the car moves only while a button is held")
-        case "GS": return qsTr("Gate switch relay: the car door is fully closed")
-        case "DL": return qsTr("Door lock relay: the hoistway door interlocks are proved locked")
-        case "MG": return qsTr("Motor-generator starter: starts the MG set on demand and keeps it running on an idle timer")
-        case "GR": return qsTr("Generator ready relay: the MG set is up to speed")
-        case "UP": return qsTr("Up preference: there are calls above, or the lantern shows up, so the car will travel up")
-        case "DP": return qsTr("Down preference: there are calls below, or the lantern shows down, so the car will travel down")
-        case "U": return qsTr("Up direction switch: sets the drive for up travel and holds itself in until the stop")
-        case "D": return qsTr("Down direction switch: sets the drive for down travel and holds itself in until the stop")
-        case "BK": return qsTr("Brake contactor: lifts the brake while a direction switch is in")
-        case "1A": return qsTr("First accelerating contactor: shorts a step of generator field resistance, timed by its dashpot; the last to drop on the slowdown")
-        case "2A": return qsTr("Second accelerating contactor: shorts the next step of field resistance; dropped by a selector contact during the slowdown")
-        case "3A": return qsTr("Third accelerating contactor: full field, rated speed; the first to drop at the slowdown point")
-        case "F": return qsTr("Fast-winding contactor: runs the motor on its high-speed winding")
-        case "S": return qsTr("Slow-winding contactor: the slow winding brakes the car to a quarter speed for the stop, and runs it on inspection")
+        case "PH": return "Phase relay: proves all three phases of the line are there, the right way round; the safety string runs through it"
+        case "MGY": return "Wye starting contactor: starts the MG set's motor in wye, on reduced current"
+        case "MGD": return "Delta running contactor: after a timed transfer, runs the MG set's motor in delta; the wye contactor drops out"
+        case "RUN": return "Run relay: a direction switch is in; feeds the high-speed relay"
+        case "BKX": return "Brake holding relay: once the brake has lifted on full voltage, cuts its coil to a holding voltage"
+        case "HS": return "High-speed relay: in from the start of a run until the slowdown; the last accelerating contactor runs through it"
+        case "4A": return "Fourth accelerating contactor: shorts the next step of field resistance; dropped by the first slowdown step relay"
+        case "5A": return "Fifth accelerating contactor: full field, rated speed; drops with the high-speed relay at the slowdown"
+        case "UV": return "Up notching relay: the car-top notching switch is on an up notching vane, about a slowdown distance below a landing; it notches the stepper up a landing. The vanes are all alike: only the stepper counts the landings"
+        case "DV": return "Down notching relay: the car-top notching switch is on a down notching vane, about a slowdown distance above a landing; it notches the stepper down a landing. The vanes are all alike: only the stepper counts the landings"
+        case "SNU": return "Up notching magnet: pulls the stepping switch's ratchet round one landing up; at the top landing the reset switch has it interrupt itself and pull again until the stepper is there too"
+        case "SND": return "Down notching magnet: pulls the stepping switch's ratchet round one landing down; at the bottom landing the reset switch has it interrupt itself and pull again until the stepper is there too"
+        case "UTR": return "Up terminal reset relay: the car is at the top landing; drives the stepper up to the top landing wherever it stands, and holds the car there until it is"
+        case "DTR": return "Down terminal reset relay: the car is at the bottom landing; drives the stepper down to the bottom landing wherever it stands, and holds the car there until it is"
+        case "HR": return "Homing relay: the car can't trust its stepper (moved on inspection, or left between landings); takes it down to the bottom landing, answering nothing, to have the stepper reset"
+        case "SV4": return "First slowdown step relay: sealed in at its vane, most of a slowdown distance out; drops the fourth accelerating contactor"
+        case "SV3": return "Second slowdown step relay: sealed in at three quarters of a slowdown distance out; drops the third accelerating contactor"
+        case "SV2": return "Third slowdown step relay: sealed in nearer the floor; drops the second accelerating contactor"
+        case "SV1": return "Last slowdown step relay: sealed in at half a slowdown distance out; drops the first accelerating contactor, down to leveling"
+        case "CA": return "Calls above relay: a call waits above the car, through the chain of floor relay contacts; sets the up preference"
+        case "CB": return "Calls below relay: a call waits below the car; sets the down preference"
+        case "UTS": return "Up terminal slowdown switch: opens near the top of the hoistway, and slows the car for the top landing if the stepper hasn't, whatever the stepper says"
+        case "DTS": return "Down terminal slowdown switch: opens near the bottom of the hoistway, and slows the car for the bottom landing if the stepper hasn't, whatever the stepper says"
+        case "DZ": return "Door zone relay: the car is within a landing's leveling vane, where the doors may open"
+        case "DOL": return "Door open limit relay: the doors are fully open; starts the dwell timer"
+        case "PE": return "Light ray relay: someone is crossing the doorway; holds the dwell timer off, and a moment after they are through"
+        case "SAF": return "Safety relay: the car stop switch, motor overload relay, governor switch, car safety switch and final limits in series"
+        case "OL": return "Motor overload relay: a thermal element that trips on a long overloaded run and stays open until it has cooled and is reset by hand"
+        case "GOV": return "Governor switch relay: the overspeed governor's switch, which opens a little below its tripping speed and stays open until reset by hand"
+        case "INS": return "Inspection relay: the car-top switch is on inspection; automatic operation is cut out and the car moves only while a button is held"
+        case "GS": return "Gate switch relay: the car door is fully closed"
+        case "DL": return "Door lock relay: the hoistway door interlocks are proved locked"
+        case "MG": return "Motor-generator starter: starts the MG set on demand and keeps it running on an idle timer"
+        case "GR": return "Generator ready relay: the MG set is up to speed"
+        case "UP": return "Up preference: there are calls above, or the lantern shows up, so the car will travel up"
+        case "DP": return "Down preference: there are calls below, or the lantern shows down, so the car will travel down"
+        case "U": return "Up direction switch: sets the drive for up travel and holds itself in until the stop"
+        case "D": return "Down direction switch: sets the drive for down travel and holds itself in until the stop"
+        case "BK": return "Brake contactor: lifts the brake while a direction switch is in"
+        case "1A": return "First accelerating contactor: shorts a step of generator field resistance, timed by its dashpot; the last to drop on the slowdown"
+        case "2A": return "Second accelerating contactor: shorts the next step of field resistance; dropped by a selector contact during the slowdown"
+        case "3A": return "Third accelerating contactor: full field, rated speed; the first to drop at the slowdown point"
+        case "F": return "Fast-winding contactor: runs the motor on its high-speed winding"
+        case "S": return "Slow-winding contactor: the slow winding brakes the car to a quarter speed for the stop, and runs it on inspection"
         case "AM": return backend.selectorKind === "selsyn"
-                   ? qsTr("Advance motor relay: runs the advance carriage out to its lead ahead of the synchronous carriage")
-                   : qsTr("Advancer motor relay: drives the selector's advancer carriage to the next floor bar, once the doors are closed and locked and the car is ready to run")
+                   ? "Advance motor relay: runs the advance carriage out to its lead ahead of the synchronous carriage"
+                   : "Advancer motor relay: drives the selector's advancer carriage to the next floor bar, once the doors are closed and locked and the car is ready to run"
         case "ST": return backend.selectorKind === "relay"
-                   ? qsTr("Stopping relay: the stepper has notched to a floor whose stop relay is in, or with nothing beyond it, while the notching switch is still on its vane; the car will stop there")
-                   : qsTr("Stopping relay: the advancer's brushes found a reason to stop at their floor; the lantern there lights")
+                   ? "Stopping relay: the stepper has notched to a floor whose stop relay is in, or with nothing beyond it, while the notching switch is still on its vane; the car will stop there"
+                   : "Stopping relay: the advancer's brushes found a reason to stop at their floor; the lantern there lights"
         case "SD": return backend.selectorKind === "cams"
-                   ? qsTr("Slowdown relay: the car-top switch met the slowdown cam of a floor with a call; transfers to the slow winding")
+                   ? "Slowdown relay: the car-top switch met the slowdown cam of a floor with a call; transfers to the slow winding"
                    : backend.selectorKind === "relay"
-                     ? qsTr("Slowdown relay: with the stopping relay in, the car reached the floor's slowdown point, or a terminal slowdown switch opened; drops the high-speed relay and arms the slowdown steps")
-                     : qsTr("Slowdown relay: the crosshead's cam reached the floor bar's slowdown contact; starts notching the accelerating contactors out")
-        case "UPL": return qsTr("Up pawl relay: projects the stop pawl to catch the next floor-stop unit going up")
-        case "DPL": return qsTr("Down pawl relay: projects the stop pawl to catch the next floor-stop unit going down")
-        case "LU": return qsTr("Up leveling inductor relay: the car is below the landing, inside the leveling zone")
-        case "LD": return qsTr("Down leveling inductor relay: the car is above the landing, inside the leveling zone")
-        case "RL": return qsTr("Releveling relay: the ropes have let the car off the sill; after a moment to settle, it levels the car back, doors open or not")
-        case "DO": return qsTr("Door open relay: runs the door operator open")
-        case "DT": return qsTr("Door dwell timer: holds the doors open, longer for a hall call, and while people cross the sill")
-        case "DC": return qsTr("Door close relay: runs the door operator closed")
-        case "ISA": return qsTr("Car A in service: on automatic operation with its safety string made up; the dispatcher may give it calls")
-        case "ISB": return qsTr("Car B in service: on automatic operation with its safety string made up; the dispatcher may give it calls")
-        case "PA": return qsTr("Car A parked at the lobby: it leaves hall calls to the free car")
-        case "PB": return qsTr("Car B parked at the lobby: it leaves hall calls to the free car")
-        case "HT": return qsTr("Hall call timer: when calls have waited 20 seconds with a car parked, the dispatcher brings the parked car in too")
+                     ? "Slowdown relay: with the stopping relay in, the car reached the floor's slowdown point, or a terminal slowdown switch opened; drops the high-speed relay and arms the slowdown steps"
+                     : "Slowdown relay: the crosshead's cam reached the floor bar's slowdown contact; starts notching the accelerating contactors out"
+        case "UPL": return "Up pawl relay: projects the stop pawl to catch the next floor-stop unit going up"
+        case "DPL": return "Down pawl relay: projects the stop pawl to catch the next floor-stop unit going down"
+        case "LU": return "Up leveling inductor relay: the car is below the landing, inside the leveling zone"
+        case "LD": return "Down leveling inductor relay: the car is above the landing, inside the leveling zone"
+        case "RL": return "Releveling relay: the ropes have let the car off the sill; after a moment to settle, it levels the car back, doors open or not"
+        case "DO": return "Door open relay: runs the door operator open"
+        case "DT": return "Door dwell timer: holds the doors open, longer for a hall call, and while people cross the sill"
+        case "DC": return "Door close relay: runs the door operator closed"
+        case "ISA": return "Car A in service: on automatic operation with its safety string made up; the dispatcher may give it calls"
+        case "ISB": return "Car B in service: on automatic operation with its safety string made up; the dispatcher may give it calls"
+        case "PA": return "Car A parked at the lobby: it leaves hall calls to the free car"
+        case "PB": return "Car B parked at the lobby: it leaves hall calls to the free car"
+        case "HT": return "Hall call timer: when calls have waited 20 seconds with a car parked, the dispatcher brings the parked car in too"
         }
         return ""
     }
 
     // Single keys are free for shortcuts: nothing in the window takes typing.
     Shortcut { sequence: "?"; onActivated: help.opened ? help.close() : help.open() }
-    Shortcut { sequence: "Q"; onActivated: Qt.quit() }
-    Shortcut { sequence: "Space"; onActivated: backend.togglePause() }
     Shortcut { sequence: "O"; onActivated: backend.doorOpen() }
     Shortcut { sequence: "C"; onActivated: backend.doorClose() }
     Shortcut { sequence: "S"; onActivated: backend.toggleStopSwitch() }
     Shortcut { sequence: "I"; onActivated: backend.toggleInspection() }
     Shortcut { sequence: "T"; onActivated: backend.traffic() }
     Shortcut { sequence: "P"; onActivated: backend.togglePassengers() }
-    Shortcut { sequence: "A"; onActivated: backend.setSoundOn(!backend.soundOn) }
     Shortcut { sequence: "PgUp"; onActivated: backend.setFloors(backend.floors + 1) }
     Shortcut { sequence: "PgDown"; onActivated: backend.setFloors(backend.floors - 1) }
     Shortcut { sequence: "M"; onActivated: backend.setProfile((backend.profileIndex + 1) % backend.profiles.length) }
@@ -254,10 +278,8 @@ ApplicationWindow {
     Shortcut { sequence: "E"; onActivated: backend.resetOverload() }
     Shortcut { sequence: "R"; onActivated: backend.resetGovernor() }
     Shortcut { sequence: "X"; onActivated: backend.resetSafetySwitch() }
-    Shortcut { sequence: "H"; onActivated: backend.releaseRelays() }
     Shortcut { sequence: "["; onActivated: backend.slower() }
     Shortcut { sequence: "]"; onActivated: backend.faster() }
-    Shortcut { sequence: "Ctrl+R"; onActivated: backend.reset() }
     Instantiator {
         model: 10
         delegate: QtObject {
@@ -284,8 +306,6 @@ ApplicationWindow {
     Item {
         id: content
         anchors.fill: parent
-        LayoutMirroring.enabled: win.rightToLeft
-        LayoutMirroring.childrenInherit: true
         focus: true
 
         // The car-top inspection buttons are held down: a Shortcut only knows
@@ -325,7 +345,7 @@ ApplicationWindow {
                 spacing: 12
 
                 Panel {
-                    title: qsTr("Hoistway")
+                    title: "Hoistway"
                     Layout.preferredWidth: backend.carCount > 1 ? 250 : 200
                     Layout.fillHeight: true
 
@@ -337,7 +357,7 @@ ApplicationWindow {
                         value: backend.floors
                         from: backend.minFloors
                         to: backend.maxFloors
-                        hint: qsTr("Floors in the building; this machine was built for %1").arg(win.number(backend.builtFloors))
+                        hint: "Floors in the building; this machine was built for %1".arg(win.number(backend.builtFloors))
                         onChanged: wanted => backend.setFloors(wanted)
                     }
 
@@ -405,7 +425,7 @@ ApplicationWindow {
                         spacing: 12
 
                         Panel {
-                            title: qsTr("Machine")
+                            title: "Machine"
                             Layout.fillWidth: true
                             Layout.minimumWidth: 330
                             Layout.preferredHeight: win.topHeight
@@ -422,7 +442,6 @@ ApplicationWindow {
                                         Layout.fillWidth: true
                                         Layout.maximumWidth: 300
                                         implicitHeight: 40
-                                        Material.roundedScale: theme.radius
                                         focusPolicy: Qt.NoFocus
                                         model: backend.profiles.map(p => win.machineName(p.id))
                                         currentIndex: backend.profileIndex
@@ -437,25 +456,25 @@ ApplicationWindow {
                                     spacing: 6
                                     Toggle {
                                         objectName: "twoCars"
-                                        text: backend.carCount > 1 ? qsTr("Two cars") : qsTr("One car")
+                                        text: backend.carCount > 1 ? "Two cars" : "One car"
                                         on: backend.carCount > 1
                                         onClicked: backend.setCarCount(backend.carCount === 1 ? 2 : 1)
                                     }
                                     Toggle {
                                         objectName: "passengers"
-                                        text: qsTr("Passengers")
+                                        text: "Passengers"
                                         on: backend.passengersOn
                                         onClicked: backend.togglePassengers()
                                     }
                                     Toggle {
                                         objectName: "breakdowns"
-                                        text: qsTr("Breakdowns")
+                                        text: "Breakdowns"
                                         on: backend.breakdowns
                                         onClicked: backend.toggleBreakdowns()
                                     }
                                     Toggle {
                                         objectName: "sound"
-                                        text: backend.soundWorks ? qsTr("Sound") : qsTr("No sound device")
+                                        text: backend.soundWorks ? "Sound" : "No sound device"
                                         on: backend.soundOn && backend.soundWorks
                                         onClicked: backend.setSoundOn(!backend.soundOn)
                                     }
@@ -463,58 +482,58 @@ ApplicationWindow {
                                 SliderLine {
                                     id: speedSlider
                                     objectName: "speedSlider"
-                                    label: qsTr("Rated speed")
+                                    label: "Rated speed"
                                     from: backend.minSpeed
                                     to: backend.maxSpeed
                                     stepSize: 25 / win.fpm
-                                    reading: qsTr("%1 ft/min").arg(win.number(value * win.fpm))
+                                    reading: "%1 ft/min".arg(win.number(value * win.fpm))
                                     onMoved: backend.setRatedSpeed(value)
                                 }
                                 SliderLine {
                                     id: accelSlider
                                     objectName: "accelSlider"
-                                    label: qsTr("Acceleration")
-                                    hint: win.acDrive ? qsTr("Set by the starting reactor: how hard the fast winding pulls away.")
-                                        : backend.driveKind === "pattern" ? qsTr("The pattern generator's acceleration.")
-                                        : qsTr("Set by the accelerating dashpots: the average from rest to full speed.")
+                                    label: "Acceleration"
+                                    hint: win.acDrive ? "Set by the starting reactor: how hard the fast winding pulls away."
+                                        : backend.driveKind === "pattern" ? "The pattern generator's acceleration."
+                                        : "Set by the accelerating dashpots: the average from rest to full speed."
                                     from: backend.minRate
                                     to: backend.maxRate
                                     stepSize: 0.25 / win.feet
-                                    reading: qsTr("%1 ft/s²").arg(win.number(value * win.feet, 1))
+                                    reading: "%1 ft/s²".arg(win.number(value * win.feet, 1))
                                     onMoved: backend.setAcceleration(value)
                                 }
                                 SliderLine {
                                     id: decelSlider
                                     objectName: "decelSlider"
-                                    label: qsTr("Deceleration")
-                                    hint: win.acDrive ? qsTr("Set by the braking resistance on the slow winding, and the slowdown cams moved to suit.")
-                                        : backend.driveKind === "pattern" ? qsTr("The slowdown curve's deceleration; the slowdown distance follows it.")
-                                        : qsTr("Set by where the slowdown contacts sit on the floor bars: the average over the slowdown.")
+                                    label: "Deceleration"
+                                    hint: win.acDrive ? "Set by the braking resistance on the slow winding, and the slowdown cams moved to suit."
+                                        : backend.driveKind === "pattern" ? "The slowdown curve's deceleration; the slowdown distance follows it."
+                                        : "Set by where the slowdown contacts sit on the floor bars: the average over the slowdown."
                                     from: backend.minRate
                                     to: backend.maxRate
                                     stepSize: 0.25 / win.feet
-                                    reading: qsTr("%1 ft/s²").arg(win.number(value * win.feet, 1))
+                                    reading: "%1 ft/s²".arg(win.number(value * win.feet, 1))
                                     onMoved: backend.setDeceleration(value)
                                 }
                                 SliderLine {
                                     id: jerkSlider
                                     objectName: "jerkSlider"
-                                    label: qsTr("Jerk")
+                                    label: "Jerk"
                                     enabled: !win.acDrive
-                                    hint: win.acDrive ? qsTr("The windings are thrown across the line: there is no jerk to adjust.")
-                                        : backend.driveKind === "pattern" ? qsTr("How fast the pattern's acceleration builds up and falls away.")
-                                        : qsTr("Set by the generator field's discharge resistor, which rounds every step. A soft field also holds back the acceleration and deceleration.")
+                                    hint: win.acDrive ? "The windings are thrown across the line: there is no jerk to adjust."
+                                        : backend.driveKind === "pattern" ? "How fast the pattern's acceleration builds up and falls away."
+                                        : "Set by the generator field's discharge resistor, which rounds every step. A soft field also holds back the acceleration and deceleration."
                                     from: backend.minJerk
                                     to: backend.maxJerk
                                     stepSize: 0.5 / win.feet
-                                    reading: win.acDrive ? qsTr("fixed") : qsTr("%1 ft/s³").arg(win.number(value * win.feet, 1))
+                                    reading: win.acDrive ? "fixed" : "%1 ft/s³".arg(win.number(value * win.feet, 1))
                                     onMoved: backend.setJerk(value)
                                 }
                             }
                         }
 
                         Panel {
-                            title: backend.carCount > 1 ? qsTr("Load and wear, car %1").arg(win.carLetter(backend.selectedCar)) : qsTr("Load and wear")
+                            title: backend.carCount > 1 ? "Load and wear, car %1".arg(win.carLetter(backend.selectedCar)) : "Load and wear"
                             Layout.preferredWidth: 290
                             Layout.preferredHeight: win.topHeight
 
@@ -524,37 +543,37 @@ ApplicationWindow {
                                 SliderLine {
                                     id: loadSlider
                                     objectName: "loadSlider"
-                                    label: qsTr("Freight")
+                                    label: "Freight"
                                     to: backend.capacity * 2.5
                                     stepSize: 50 / win.pounds
-                                    reading: qsTr("%1 lb").arg(win.number(value * win.pounds))
+                                    reading: "%1 lb".arg(win.number(value * win.pounds))
                                     onMoved: backend.setExtraLoad(value)
                                 }
                                 SliderLine {
                                     id: wearSlider
                                     objectName: "wearSlider"
-                                    label: qsTr("Rope wear")
+                                    label: "Rope wear"
                                     to: 1
                                     stepSize: 0.05
-                                    reading: qsTr("%1 %").arg(win.number(value * 100))
+                                    reading: "%1 %".arg(win.number(value * 100))
                                     onMoved: backend.setRopeWear(value)
                                 }
                                 SliderLine {
                                     id: brakeSlider
                                     objectName: "brakeSlider"
-                                    label: qsTr("Brake wear")
+                                    label: "Brake wear"
                                     to: 1
                                     stepSize: 0.05
-                                    reading: qsTr("%1 %").arg(win.number(value * 100))
+                                    reading: "%1 %".arg(win.number(value * 100))
                                     onMoved: backend.setBrakeWear(value)
                                 }
                                 SliderLine {
                                     id: tearSlider
                                     objectName: "tearSlider"
-                                    label: qsTr("Wear and tear")
+                                    label: "Wear and tear"
                                     to: 1
                                     stepSize: 0.05
-                                    reading: qsTr("%1 %").arg(win.number(value * 100))
+                                    reading: "%1 %".arg(win.number(value * 100))
                                     onMoved: backend.setWear(value)
                                 }
                                 RowLayout {
@@ -562,17 +581,17 @@ ApplicationWindow {
                                     spacing: 10
                                     Label {
                                         objectName: "loadReading"
-                                        text: qsTr("%1 of %2 lb").arg(win.number(backend.load * win.pounds)).arg(win.number(Math.round(backend.capacity * win.pounds / 50) * 50))
+                                        text: "%1 of %2 lb".arg(win.number(backend.load * win.pounds)).arg(win.number(Math.round(backend.capacity * win.pounds / 50) * 50))
                                         font.pixelSize: 12
                                         color: backend.load > backend.capacity ? theme.colors.red : theme.foreground
                                     }
                                     Label {
-                                        text: qsTr("%Ln riders", "", backend.passengers)
+                                        text: backend.passengers.toLocaleString(Qt.locale(), "f", 0) + (backend.passengers === 1 ? " rider" : " riders")
                                         font.pixelSize: 12
                                         color: theme.colors.muted
                                     }
                                     Label {
-                                        text: qsTr("stretch %1 in").arg(win.number(backend.stretch * win.inches, 2))
+                                        text: "stretch %1 in".arg(win.number(backend.stretch * win.inches, 2))
                                         font.pixelSize: 12
                                         color: theme.colors.muted
                                     }
@@ -607,7 +626,7 @@ ApplicationWindow {
 
                         Panel {
                             objectName: "machineRoom"
-                            title: qsTr("Machine room")
+                            title: "Machine room"
                             Layout.preferredWidth: 300
                             Layout.preferredHeight: win.topHeight
 
@@ -615,46 +634,46 @@ ApplicationWindow {
                                 anchors.fill: parent
                                 spacing: 2
                                 FaultLine {
-                                    label: qsTr("Main fuses")
-                                    value: backend.fusesBlown ? qsTr("blown") : qsTr("good")
+                                    label: "Main fuses"
+                                    value: backend.fusesBlown ? "blown" : "good"
                                     fault: backend.fusesBlown
                                     heat: backend.fusesBlown ? 0 : backend.fuseHeat
-                                    action: qsTr("Replace")
+                                    action: "Replace"
                                     actionName: "replaceFuses"
                                     onTriggered: backend.replaceFuses()
                                 }
                                 FaultLine {
-                                    label: qsTr("Overload")
-                                    value: backend.overloadTripped ? qsTr("tripped") : qsTr("closed")
+                                    label: "Overload"
+                                    value: backend.overloadTripped ? "tripped" : "closed"
                                     fault: backend.overloadTripped
                                     heat: backend.motorHeat
-                                    action: qsTr("Reset")
+                                    action: "Reset"
                                     actionName: "resetOverload"
                                     actionEnabled: backend.overloadTripped && backend.motorHeat <= 0.6
                                     onTriggered: backend.resetOverload()
                                 }
                                 FaultLine {
-                                    label: qsTr("Governor")
-                                    value: backend.governorTripped ? qsTr("tripped") : qsTr("set")
+                                    label: "Governor"
+                                    value: backend.governorTripped ? "tripped" : "set"
                                     fault: backend.governorTripped
-                                    action: qsTr("Reset")
+                                    action: "Reset"
                                     actionName: "resetGovernor"
                                     actionEnabled: backend.governorTripped && Math.abs(backend.speed) < 0.01
                                     onTriggered: backend.resetGovernor()
                                 }
                                 FaultLine {
-                                    label: qsTr("Car safeties")
-                                    value: backend.safetiesSet ? qsTr("set on the rails") : backend.safetySwitchOpen ? qsTr("switch open") : qsTr("clear")
+                                    label: "Car safeties"
+                                    value: backend.safetiesSet ? "set on the rails" : backend.safetySwitchOpen ? "switch open" : "clear"
                                     fault: backend.safetiesSet || backend.safetySwitchOpen
-                                    action: qsTr("Reset")
+                                    action: "Reset"
                                     actionName: "resetSafetySwitch"
                                     actionEnabled: backend.safetySwitchOpen
-                                    hint: backend.safetiesSet ? qsTr("Reset the governor and the switch, then run up on inspection to free the safeties.") : ""
+                                    hint: backend.safetiesSet ? "Reset the governor and the switch, then run up on inspection to free the safeties." : ""
                                     onTriggered: backend.resetSafetySwitch()
                                 }
                                 FaultLine {
-                                    label: qsTr("Final limits")
-                                    value: backend.finalLimit ? qsTr("open") : qsTr("made")
+                                    label: "Final limits"
+                                    value: backend.finalLimit ? "open" : "made"
                                     fault: backend.finalLimit
                                     action: ""
                                 }
@@ -679,7 +698,7 @@ ApplicationWindow {
                                         label: win.faultLabel(modelData)
                                         value: win.faultValue(modelData)
                                         fault: modelData.kind !== ""
-                                        action: modelData.kind !== "" ? win.faultAction(modelData) : qsTr("Repair")
+                                        action: modelData.kind !== "" ? win.faultAction(modelData) : "Repair"
                                         actionName: "repair" + index
                                         hint: win.faultHint(modelData)
                                         onTriggered: backend.repairFault(modelData.kind, modelData.index !== undefined ? modelData.index : -1)
@@ -716,7 +735,7 @@ ApplicationWindow {
                             }
 
                             Panel {
-                                title: qsTr("Sequence")
+                                title: "Sequence"
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
                                 Layout.minimumHeight: 70
@@ -736,8 +755,8 @@ ApplicationWindow {
                                         spacing: 12
                                         Label {
                                             Layout.preferredWidth: 70
-                                            text: qsTr("%1 s").arg(win.number(entry.modelData.time, 3))
-                                            font.family: "monospace"
+                                            text: "%1 s".arg(win.number(entry.modelData.time, 3))
+                                            font.family: theme.monoFamily
                                             font.pixelSize: 12
                                             color: theme.colors.muted
                                         }
@@ -750,7 +769,7 @@ ApplicationWindow {
                                         }
                                         Label {
                                             Layout.preferredWidth: 90
-                                            text: entry.modelData.picked ? qsTr("picked up") : qsTr("dropped out")
+                                            text: entry.modelData.picked ? "picked up" : "dropped out"
                                             font.pixelSize: 12
                                         }
                                         Label {
@@ -768,7 +787,7 @@ ApplicationWindow {
                                     horizontalAlignment: Text.AlignHCenter
                                     wrapMode: Text.Wrap
                                     visible: log.count === 0
-                                    text: qsTr("Press a floor number to place a car call, T for some traffic, or P for passengers")
+                                    text: "Press a floor number to place a car call, T for some traffic, or P for passengers"
                                     color: theme.colors.muted
                                 }
                             }
@@ -780,7 +799,7 @@ ApplicationWindow {
                         Panel {
                             objectName: "dispatcher"
                             visible: backend.carCount > 1
-                            title: qsTr("Dispatcher")
+                            title: "Dispatcher"
                             Layout.preferredWidth: 252
                             Layout.fillHeight: true
 
@@ -812,7 +831,7 @@ ApplicationWindow {
                                 Row {
                                     spacing: 3
                                     Repeater {
-                                        model: ["", qsTr("Hall"), "", "A▲", "A▼", "B▲", "B▼"]
+                                        model: ["", "Hall", "", "A▲", "A▼", "B▲", "B▼"]
                                         delegate: Label {
                                             required property string modelData
                                             required property int index
@@ -880,64 +899,58 @@ ApplicationWindow {
     }
 
 
-    Popup {
+    Dialog {
         id: help
         objectName: "help"
+        title: "Keyboard Shortcuts"
         anchors.centerIn: Overlay.overlay
         modal: true
         focus: true
-        padding: 24
+        standardButtons: Dialog.Close
         onClosed: content.forceActiveFocus()
-        background: Rectangle {
-            color: theme.background
-            border.color: theme.colors.selection
-            radius: theme.radius
-        }
 
         GridLayout {
             columns: 4
             rowSpacing: 5
             columnSpacing: 20
-            LayoutMirroring.enabled: win.rightToLeft
-            LayoutMirroring.childrenInherit: true
 
             Repeater {
                 model: [
-                    { keys: "1 – 9, 0", action: qsTr("Car call to that floor") },
-                    { keys: "Ctrl+1 – 0", action: qsTr("Up hall call at that floor") },
-                    { keys: "Alt+1 – 0", action: qsTr("Down hall call at that floor") },
-                    { keys: "T", action: qsTr("A few random calls") },
-                    { keys: "P", action: qsTr("Passengers arrive on their own") },
-                    { keys: "O", action: qsTr("Door open button") },
-                    { keys: "C", action: qsTr("Door close button") },
-                    { keys: "S", action: qsTr("Car stop switch") },
-                    { keys: "I", action: qsTr("Inspection switch on the car top") },
-                    { keys: "↑  ↓", action: qsTr("Hold to run on inspection") },
-                    { keys: "+  −", action: qsTr("More or less freight, 200 lb") },
-                    { keys: "W  Shift+W", action: qsTr("More or less rope wear") },
-                    { keys: "L  Shift+L", action: qsTr("More or less brake wear") },
-                    { keys: "Y  Shift+Y", action: qsTr("More or less wear and tear") },
-                    { keys: "B", action: qsTr("Random breakdowns on or off") },
-                    { keys: "K", action: qsTr("Repair every breakdown") },
-                    { keys: ".  ,", action: qsTr("Rated speed up or down, 25 ft/min") },
-                    { keys: "U  Shift+U", action: qsTr("More or less acceleration") },
-                    { keys: "D  Shift+D", action: qsTr("More or less deceleration") },
-                    { keys: "J  Shift+J", action: qsTr("More or less jerk") },
-                    { keys: "F", action: qsTr("Replace the main fuses") },
-                    { keys: "E", action: qsTr("Reset the motor overload relay") },
-                    { keys: "R", action: qsTr("Reset the governor") },
-                    { keys: "X", action: qsTr("Reset the car safety switch") },
-                    { keys: "H", action: qsTr("Take your hands off every relay") },
-                    { keys: "PgUp  PgDn", action: qsTr("One floor more or less") },
-                    { keys: "M", action: qsTr("Next machine") },
-                    { keys: "G", action: qsTr("One car or two") },
-                    { keys: "Tab", action: qsTr("Select the other car") },
-                    { keys: "A", action: qsTr("Sound on or off") },
-                    { keys: "Space", action: qsTr("Pause or run the clock") },
-                    { keys: "[  ]", action: qsTr("Slow motion, or faster") },
-                    { keys: "Ctrl+R", action: qsTr("Reset the machine") },
-                    { keys: "?", action: qsTr("Show or hide the shortcuts") },
-                    { keys: "Q", action: qsTr("Quit") }
+                    { keys: "1 – 9, 0", action: "Car call to that floor" },
+                    { keys: "Ctrl+1 – 0", action: "Up hall call at that floor" },
+                    { keys: "Alt+1 – 0", action: "Down hall call at that floor" },
+                    { keys: "T", action: "A few random calls" },
+                    { keys: "P", action: "Passengers arrive on their own" },
+                    { keys: "O", action: "Door open button" },
+                    { keys: "C", action: "Door close button" },
+                    { keys: "S", action: "Car stop switch" },
+                    { keys: "I", action: "Inspection switch on the car top" },
+                    { keys: "↑  ↓", action: "Hold to run on inspection" },
+                    { keys: "+  −", action: "More or less freight, 200 lb" },
+                    { keys: "W  Shift+W", action: "More or less rope wear" },
+                    { keys: "L  Shift+L", action: "More or less brake wear" },
+                    { keys: "Y  Shift+Y", action: "More or less wear and tear" },
+                    { keys: "B", action: "Random breakdowns on or off" },
+                    { keys: "K", action: "Repair every breakdown" },
+                    { keys: ".  ,", action: "Rated speed up or down, 25 ft/min" },
+                    { keys: "U  Shift+U", action: "More or less acceleration" },
+                    { keys: "D  Shift+D", action: "More or less deceleration" },
+                    { keys: "J  Shift+J", action: "More or less jerk" },
+                    { keys: "F", action: "Replace the main fuses" },
+                    { keys: "E", action: "Reset the motor overload relay" },
+                    { keys: "R", action: "Reset the governor" },
+                    { keys: "X", action: "Reset the car safety switch" },
+                    { keys: "H", action: "Take your hands off every relay" },
+                    { keys: "PgUp  PgDn", action: "One floor more or less" },
+                    { keys: "M", action: "Next machine" },
+                    { keys: "G", action: "One car or two" },
+                    { keys: "Tab", action: "Select the other car" },
+                    { keys: "A", action: "Sound on or off" },
+                    { keys: "Space", action: "Pause or run the clock" },
+                    { keys: "[  ]", action: "Slow motion, or faster" },
+                    { keys: "Ctrl+R", action: "Reset the machine" },
+                    { keys: "F1, ?", action: "Show or hide the shortcuts" },
+                    { keys: "Alt+F4", action: "Exit" }
                 ]
                 delegate: RowLayout {
                     required property var modelData
@@ -961,8 +974,8 @@ ApplicationWindow {
         required property var car
         readonly property string kind: backend.selectorKind
         title: {
-            const title = kind === "cams" ? qsTr("Hoistway cams") : kind === "relay" ? qsTr("Stepping selector") : qsTr("Floor selector")
-            return backend.carCount > 1 ? qsTr("%1, car %2").arg(title).arg(win.carLetter(car.index)) : title
+            const title = kind === "cams" ? "Hoistway cams" : kind === "relay" ? "Stepping selector" : "Floor selector"
+            return backend.carCount > 1 ? "%1, car %2".arg(title).arg(win.carLetter(car.index)) : title
         }
         marked: backend.carCount > 1 && car.selected
         objectName: "selectorPanel" + (car.index > 0 ? car.index : "")
@@ -983,12 +996,12 @@ ApplicationWindow {
                 font.pixelSize: 11
                 color: theme.colors.muted
                 text: backend.selectorKind === "tape"
-                      ? qsTr("Tape-driven, to scale. The advancer runs ahead to the next floor the car can still stop at.")
+                      ? "Tape-driven, to scale. The advancer runs ahead to the next floor the car can still stop at."
                       : backend.selectorKind === "selsyn"
-                        ? qsTr("Driven by a selsyn. The advance carriage leads by a slowdown distance; a pawl catches it at the stopping floor.")
+                        ? "Driven by a selsyn. The advance carriage leads by a slowdown distance; a pawl catches it at the stopping floor."
                         : backend.selectorKind === "relay"
-                          ? qsTr("A stepping switch, notched a floor at a time by vanes all alike; the top and bottom landings reset it.")
-                          : qsTr("Cams on the hoistway wall work a car-top switch; floor relays remember the floor ahead.")
+                          ? "A stepping switch, notched a floor at a time by vanes all alike; the top and bottom landings reset it."
+                          : "Cams on the hoistway wall work a car-top switch; floor relays remember the floor ahead."
             }
             Loader {
                 Layout.fillWidth: true
@@ -1011,7 +1024,7 @@ ApplicationWindow {
         id: controls
         required property var car
         readonly property bool marked: backend.carCount > 1 && car.selected
-        function titled(title) { return backend.carCount > 1 ? qsTr("%1, car %2").arg(title).arg(win.carLetter(car.index)) : title }
+        function titled(title) { return backend.carCount > 1 ? "%1, car %2".arg(title).arg(win.carLetter(car.index)) : title }
         function picked(name) { return win.carPicked(car, name) }
         spacing: 12
 
@@ -1021,7 +1034,7 @@ ApplicationWindow {
 
 
             Panel {
-                title: controls.titled(backend.driveKind === "ac" ? qsTr("Two-speed AC drive") : qsTr("Motor-generator drive"))
+                title: controls.titled(backend.driveKind === "ac" ? "Two-speed AC drive" : "Motor-generator drive")
                 marked: controls.marked
                 Layout.fillWidth: true
                 Layout.minimumWidth: 420
@@ -1033,65 +1046,65 @@ ApplicationWindow {
 
                     DialMeter {
                         visible: !win.acDrive
-                        label: qsTr("Generator")
+                        label: "Generator"
                         value: controls.car.generatorVoltage
                         minimum: -1
                         maximum: 1
-                        reading: qsTr("%1 V").arg(win.number(Math.round(controls.car.generatorVoltage * 240) || 0))
+                        reading: "%1 V".arg(win.number(Math.round(controls.car.generatorVoltage * 240) || 0))
                     }
                     DialMeter {
                         visible: win.acDrive
-                        label: qsTr("Winding")
+                        label: "Winding"
                         value: controls.picked("F") ? 1 : controls.picked("S") ? 0.25 : 0
-                        reading: controls.picked("F") ? qsTr("fast") : controls.picked("S") ? qsTr("slow") : qsTr("off")
+                        reading: controls.picked("F") ? "fast" : controls.picked("S") ? "slow" : "off"
                     }
                     DialMeter {
-                        label: qsTr("Car")
+                        label: "Car"
                         value: Math.abs(controls.car.speed)
                         maximum: backend.ratedSpeed * 1.35
-                        reading: qsTr("%1 ft/min").arg(win.number(Math.abs(controls.car.speed) * win.fpm))
+                        reading: "%1 ft/min".arg(win.number(Math.abs(controls.car.speed) * win.fpm))
                     }
 
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 3
                         StatusLine {
-                            label: qsTr("Brake")
-                            value: controls.car.brakeSlipping ? qsTr("slipping") : controls.picked("BK") ? qsTr("lifted") : qsTr("set")
+                            label: "Brake"
+                            value: controls.car.brakeSlipping ? "slipping" : controls.picked("BK") ? "lifted" : "set"
                             lit: controls.picked("BK")
                             warn: controls.car.brakeSlipping
                         }
                         StatusLine {
-                            label: qsTr("Current")
-                            value: qsTr("%1 %").arg(win.number(controls.car.motorCurrent * 100))
+                            label: "Current"
+                            value: "%1 %".arg(win.number(controls.car.motorCurrent * 100))
                             lit: controls.car.motorCurrent > 0.05
                             warn: controls.car.motorCurrent > 2
                         }
                         StatusLine {
                             visible: !win.acDrive
-                            label: qsTr("MG set")
-                            value: qsTr("%1 rpm").arg(win.number(controls.car.mgSpeed * 1150))
+                            label: "MG set"
+                            value: "%1 rpm".arg(win.number(controls.car.mgSpeed * 1150))
                             lit: controls.car.mgSpeed > 0.92
                         }
                         StatusLine {
-                            label: qsTr("Doors")
-                            value: controls.car.door <= 0 ? qsTr("closed") : controls.car.door >= 1 ? qsTr("open")
-                                   : controls.picked("DO") ? qsTr("opening") : qsTr("closing")
+                            label: "Doors"
+                            value: controls.car.door <= 0 ? "closed" : controls.car.door >= 1 ? "open"
+                                   : controls.picked("DO") ? "opening" : "closing"
                             lit: controls.car.door > 0
                         }
                         StatusLine {
                             objectName: "leveling"
-                            label: qsTr("Sill")
+                            label: "Sill"
                             readonly property real error: controls.car.sillError * 1000
                             // Only means something near a landing.
                             value: Math.abs(error) > 300 || Math.abs(controls.car.speed) > 0.05 ? "–"
-                                   : qsTr("%1 in").arg((error >= 0 ? "+" : "") + win.number(error * win.inches / 1000, 2))
+                                   : "%1 in".arg((error >= 0 ? "+" : "") + win.number(error * win.inches / 1000, 2))
                             lit: Math.abs(error) < 7
                         }
                         StatusLine {
-                            label: qsTr("Clock")
-                            value: backend.paused ? qsTr("paused")
-                                   : qsTr("%1 × speed").arg(win.number(backend.timeScale, backend.timeScale < 1 ? 2 : 0))
+                            label: "Clock"
+                            value: backend.paused ? "paused"
+                                   : "%1 × speed".arg(win.number(backend.timeScale, backend.timeScale < 1 ? 2 : 0))
                             lit: !backend.paused
                         }
                     }
@@ -1099,7 +1112,7 @@ ApplicationWindow {
             }
 
             Panel {
-                title: controls.titled(qsTr("Car station"))
+                title: controls.titled("Car station")
                 marked: controls.marked
                 Layout.preferredWidth: 250
                 Layout.minimumWidth: 250
@@ -1136,7 +1149,7 @@ ApplicationWindow {
                         CarButton { text: "▶◀"; onClicked: controls.car.doorClose() }
                         CarButton {
                             objectName: "stopSwitch"
-                            text: qsTr("Stop")
+                            text: "Stop"
                             implicitWidth: 64
                             lit: !controls.car.stopSwitch
                             litColor: theme.colors.red
@@ -1150,7 +1163,7 @@ ApplicationWindow {
                         spacing: 5
                         Toggle {
                             objectName: "inspection"
-                            text: qsTr("Inspection")
+                            text: "Inspection"
                             on: controls.car.inspection
                             implicitHeight: 28
                             onClicked: controls.car.toggleInspection()
@@ -1175,7 +1188,7 @@ ApplicationWindow {
         }
 
         Panel {
-            title: controls.titled(qsTr("Relay panel"))
+            title: controls.titled("Relay panel")
             marked: controls.marked
             Layout.fillWidth: true
             Layout.preferredHeight: relayFlow.implicitHeight + 44
@@ -1185,13 +1198,13 @@ ApplicationWindow {
                 y: -26
                 spacing: 8
                 Label {
-                    text: qsTr("Click a relay to hold it in by hand, right-click to wedge it out")
+                    text: "Click a relay to hold it in by hand, right-click to wedge it out"
                     font.pixelSize: 11
                     color: theme.colors.muted
                 }
                 Toggle {
                     visible: win.anyForced
-                    text: qsTr("Hands off")
+                    text: "Hands off"
                     implicitHeight: 22
                     on: true
                     onClicked: backend.releaseRelays()
@@ -1254,7 +1267,7 @@ ApplicationWindow {
                 Column {
                     spacing: 4
                     Label {
-                        text: qsTr("Call registration")
+                        text: "Call registration"
                         font.pixelSize: 11
                         color: theme.colors.muted
                     }
@@ -1350,7 +1363,6 @@ ApplicationWindow {
         }
         Label {
             Layout.fillWidth: true
-            // Set outright so that mirroring turns it for right-to-left text.
             horizontalAlignment: Text.AlignLeft
             text: line.value
             font.pixelSize: 12

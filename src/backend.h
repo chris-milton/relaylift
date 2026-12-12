@@ -137,7 +137,7 @@ class Backend : public QObject {
     Q_PROPERTY(QString selectorKind READ selectorKind NOTIFY configChanged)
 
     // What each relay is never changes until the machine does; whether its
-    // coil is energised and its armature picked up does, and those are kept
+    // coil is energized and its armature picked up does, and those are kept
     // apart so QML's delegates are made once and only rebind.
     Q_PROPERTY(QVariantList relays READ relays NOTIFY configChanged)
     Q_PROPERTY(QVariantList carCallRelays READ carCallRelays NOTIFY configChanged)
@@ -344,7 +344,7 @@ public:
     // let it go (0). The group's relays, or the selected car's.
     Q_INVOKABLE void forceRelay(bool group, int index, int how);
     Q_INVOKABLE void releaseRelays();
-    Q_INVOKABLE void setRatedSpeed(double metresPerSecond);
+    Q_INVOKABLE void setRatedSpeed(double metersPerSecond);
     Q_INVOKABLE void setAcceleration(double rate);
     Q_INVOKABLE void setDeceleration(double rate);
     Q_INVOKABLE void setJerk(double jerk);

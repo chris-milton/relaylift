@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
+import QtQuick.Controls.FluentWinUI3
 
 // Westinghouse's floor selector of the early 1960s (Savage, US 3,160,232): a
 // self-synchronous receiver motor, driven electrically from a transmitter on
@@ -18,9 +18,9 @@ Item {
     required property var car
 
     readonly property real topPosition: (backend.floors - 1) * backend.floorHeight
-    readonly property real metres: topPosition + backend.floorHeight * 1.15
-    readonly property real pixelsPerMetre: (height - 12) / metres
-    function yFor(position) { return 6 + (metres - position) * pixelsPerMetre - backend.floorHeight * 0.15 * pixelsPerMetre }
+    readonly property real meters: topPosition + backend.floorHeight * 1.15
+    readonly property real pixelsPerMeter: (height - 12) / meters
+    function yFor(position) { return 6 + (meters - position) * pixelsPerMeter - backend.floorHeight * 0.15 * pixelsPerMeter }
 
     function picked(name) {
         const relays = root.car.relays
@@ -157,7 +157,7 @@ Item {
             anchors.left: parent.left
             anchors.leftMargin: 4
             anchors.bottom: parent.top
-            text: qsTr("sync")
+            text: "sync"
             font.pixelSize: 9
             color: theme.foreground
         }
@@ -174,7 +174,7 @@ Item {
         color: theme.accent
         Label {
             anchors.centerIn: parent
-            text: qsTr("adv")
+            text: "adv"
             font.pixelSize: 9
             font.bold: true
             color: theme.accentForeground

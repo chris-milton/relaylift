@@ -100,7 +100,7 @@ struct Relay {
     int direction = 0; // a hall call or dispatcher relay's direction
     // Held in (1) or wedged out (-1) by hand, whatever its coil does.
     int forced = 0;
-    // Its coil burnt out: energised or not, the armature stays out (though
+    // Its coil burnt out: energized or not, the armature stays out (though
     // a hand can still push it in).
     bool burnt = false;
     bool coil = false;
@@ -132,9 +132,9 @@ public:
         for (auto &relay : m_relays)
             relay.forced = 0;
     }
-    void coil(int relay, bool energised) {
+    void coil(int relay, bool energized) {
         if (relay >= 0)
-            m_relays[relay].coil = energised;
+            m_relays[relay].coil = energized;
     }
     bool coilOn(int relay) const { return relay >= 0 && m_relays[relay].coil; }
     // Worn armatures and pitted contacts: every relay slower to pick up and
@@ -271,7 +271,7 @@ public:
     double generatorVoltage() const { return m_field * m_mgSpeed; }
     double mgSpeed() const { return m_mgSpeed; }
     double door() const { return m_door; }
-    double carriage() const { return m_carriage; } // metres, the advance carriage
+    double carriage() const { return m_carriage; } // meters, the advance carriage
     // The floor the selector stands at: the advancer's, the floor relays',
     // or the stepping switch's position.
     int advancerFloor() const { return m_advancer; }

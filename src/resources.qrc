@@ -1,15 +1,5 @@
 <RCC>
     <qresource prefix="/">
-        <file alias="Main.qml">Main.qml</file>
-        <file alias="HoistwayView.qml">HoistwayView.qml</file>
-        <file alias="TapeSelector.qml">TapeSelector.qml</file>
-        <file alias="SelsynSelector.qml">SelsynSelector.qml</file>
-        <file alias="CamSelector.qml">CamSelector.qml</file>
-        <file alias="SteppingSelector.qml">SteppingSelector.qml</file>
-        <file alias="RelayCard.qml">RelayCard.qml</file>
-        <file alias="DialMeter.qml">DialMeter.qml</file>
         <file alias="relaylift.svg">../share/relaylift.svg</file>
-        <file alias="i18n/en.json">i18n/en.json</file>
-        <file alias="i18n/da.json">i18n/da.json</file>
     </qresource>
 </RCC>

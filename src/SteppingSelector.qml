@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
+import QtQuick.Controls.FluentWinUI3
 
 // The all-relay car's selector is a stepping switch on the controller: a
 // bank of contacts, one for every landing, and a wiper on a ratchet that two
@@ -21,10 +21,10 @@ Item {
     readonly property int stepperHeight: 172
     readonly property real rowsTop: stepperHeight + 8
     readonly property real topPosition: (backend.floors - 1) * backend.floorHeight
-    readonly property real metres: topPosition + backend.floorHeight * 1.15
-    readonly property real pixelsPerMetre: (height - rowsTop - 12) / metres
+    readonly property real meters: topPosition + backend.floorHeight * 1.15
+    readonly property real pixelsPerMeter: (height - rowsTop - 12) / meters
     function yFor(position) {
-        return rowsTop + 6 + (metres - position) * pixelsPerMetre - backend.floorHeight * 0.15 * pixelsPerMetre
+        return rowsTop + 6 + (meters - position) * pixelsPerMeter - backend.floorHeight * 0.15 * pixelsPerMeter
     }
 
     function indexOf(name) {
@@ -43,7 +43,7 @@ Item {
     readonly property real wallX: 22
     readonly property real cardsX: 44
     readonly property int cardWidth: 30
-    readonly property int cardHeight: Math.max(18, Math.min(30, Math.floor(backend.floorHeight * pixelsPerMetre) - 3))
+    readonly property int cardHeight: Math.max(18, Math.min(30, Math.floor(backend.floorHeight * pixelsPerMeter) - 3))
     readonly property var headings: ["FL", "US", "DS", "UL", "DL"]
 
     // The stepping switch.
@@ -263,7 +263,7 @@ Item {
                 x: root.wallX + 2
                 y: root.yFor(landing.index * backend.floorHeight - landing.out + root.car.notchingTail)
                 width: 3
-                height: Math.max(2, (root.car.notchingLead + root.car.notchingTail) * root.pixelsPerMetre)
+                height: Math.max(2, (root.car.notchingLead + root.car.notchingTail) * root.pixelsPerMeter)
                 color: landing.onUpVane && root.picked("UV") ? theme.colors.orange : theme.colors.selection
             }
             Rectangle {
@@ -271,7 +271,7 @@ Item {
                 x: root.wallX + 2
                 y: root.yFor(landing.index * backend.floorHeight + landing.out + root.car.notchingLead)
                 width: 3
-                height: Math.max(2, (root.car.notchingLead + root.car.notchingTail) * root.pixelsPerMetre)
+                height: Math.max(2, (root.car.notchingLead + root.car.notchingTail) * root.pixelsPerMeter)
                 color: landing.onDownVane && root.picked("DV") ? theme.colors.orange : theme.colors.selection
             }
             // The leveling vane at the landing; and at the top and bottom

@@ -11,34 +11,30 @@ permissions:
 jobs:
   test:
     name: Build and test
-    runs-on: ubuntu-latest
-    # The app ships as an Arch package built against Arch's Qt, so it's tested there.
-    container: archlinux:latest
+    runs-on: windows-latest
     defaults:
       run:
-        shell: bash
+        shell: msys2 {0}
     steps:
-      - name: Install git for the checkout
-        run: pacman -Syu --noconfirm --needed git
-
       - uses: actions/checkout@v4
 
-      - name: Install the dependencies
-        # Until the app has a recipe in omarchy-pkgs, its dependencies are listed here.
-        run: pacman -S --noconfirm --needed base-devel cmake dbus qt6-base qt6-declarative qt6-multimedia qt6-svg ttf-dejavu
-
-      - name: Set up a user and a locale like a desktop's
-        # Root can read any file, so tests about unreadable ones need an ordinary user, with a second group for tests that change a file's group; and the container generates no locale.
-        run: |
-          useradd -m tester
-          groupadd other
-          usermod -aG other tester
-          chown -R tester .
-          sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen
-          locale-gen
+      - name: Install MSYS2 with Qt 6
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-qt6-base
+            mingw-w64-ucrt-x86_64-qt6-declarative
+            mingw-w64-ucrt-x86_64-qt6-multimedia
 
       - name: Build
-        run: su tester -c bin/build
+        run: |
+          cmake -S . -B build-win -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-win --parallel
 
       - name: Test
-        run: su tester -c 'LANG=en_US.UTF-8 dbus-run-session -- bin/test'
+        run: QT_QPA_PLATFORM=offscreen ctest --test-dir build-win --output-on-failure --no-tests=error

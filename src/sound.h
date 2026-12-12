@@ -8,7 +8,7 @@
 class QAudioSink;
 class QIODevice;
 
-// The machine room, synthesised: the hum of the motor-generator set, the
+// The machine room, synthesized: the hum of the motor-generator set, the
 // growl of the hoist motor, the whir of the door operator, and the clack of
 // every relay and contactor as it picks up and drops out. Nothing is
 // recorded; each sound is made from noise and damped tones as it is played.

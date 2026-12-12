@@ -13,7 +13,7 @@ Pick one with `M` or the Machine list.
   - **Drive.** The MG set starts on demand (MG, GR) and runs on for 45 seconds after the last trip. Three dashpot-timed accelerating contactors (1A, 2A, 3A) short out generator field resistance in turn, and the selector's contacts drop them again in reverse order through the slowdown, so the car comes down in steps.
   - **Leveling.** Car-top inductor relays (LU, LD) level the car into the floor.
 - **Westinghouse, 1960s.** Built for 10 floors, 200–700 ft/min (500 as built), regulated generator drive.
-  - **Selector.** Modelled on Savage's US 3,160,232: a self-synchronous motor drives the synchronous carriage in step with the car. The advance carriage leads it by a slowdown distance on a lost-motion coupling.
+  - **Selector.** Modeled on Savage's US 3,160,232: a self-synchronous motor drives the synchronous carriage in step with the car. The advance carriage leads it by a slowdown distance on a lost-motion coupling.
   - **Stopping.** A pawl relay (UPL, DPL) projects a pawl that catches the floor-stop unit of the floor where the car is to stop. The gap closing between the two carriages brings the speed pattern down smoothly, with no steps. The pattern is jerk-limited both ways. On a run too short to reach full speed (one floor, say), the car turns over onto the slowdown curve partway up, reaching about 260 ft/min on a single floor at 500 ft/min rated.
 - **Two-speed AC.** Built for 6 floors, 50–200 ft/min (150 as built), a two-speed induction motor with no MG set.
   - **Selector.** There is no selector machine. Cams in the hoistway work a car-top switch, and a row of floor relays (1FL…) remembers which floor the car is bound for.
@@ -46,7 +46,7 @@ The **acceleration**, **deceleration** and **jerk** sliders (`U`, `D`, `J`, with
 - **Load.** Freight and passengers load the car. The car runs slower loaded up than empty, and stops differently with a heavy load than a light one.
   - Over capacity (the freight goes to 2½ times it), nothing refuses the call: a relay controller has no way to know better. It lifts the brake and tries, and you find out what that costs:
     - The motor draws more current and lifts more slowly. A long overloaded run heats the thermal overload relay (OL) until it trips.
-    - A heavy load needs more than twice rated current. The main fuses are time-delay fuses and hold for some seconds, so the car labours a little way up before they blow and the controller goes dead.
+    - A heavy load needs more than twice rated current. The main fuses are time-delay fuses and hold for some seconds, so the car labors a little way up before they blow and the controller goes dead.
     - A load the motor can't lift drags it backwards against its supply. It draws a stall current far above rated and blows the fuses within a second or two.
     - Sent down, a car too heavy for the motor to hold back or the brake to stop runs away. The governor trips, then sets the car safeties on the rails.
     - Standing, the brake's bedded-in shoes hold even the heaviest load, so a stopped car stays where it is.
@@ -59,7 +59,7 @@ The **acceleration**, **deceleration** and **jerk** sliders (`U`, `D`, `J`, with
   - **Wear and tear** (`Y`): worn gearing and sheave grooves let the car settle off the sill once the brake holds it, and past about 70 % the ropes slip in the grooves under a heavy unbalance. Worn contacts and dried dashpots make every relay slower to pick up and drop out.
   - On the MG cars, a car left off the floor by either is brought back by the releveling relay (RL), so a worn car visibly hunts at its landings. The AC car stays where it stopped.
 - **Breakdowns.** With Breakdowns on (`B`), parts fail at random, each in its own time, so one failure can come on top of another; the more worn the car, the more often. The rates are compressed so something happens within minutes rather than months: about one run in 200 fails on a new car, one in 15 on a worn-out one.
-  - **A burnt-out coil.** A relay's coil stops pulling in (an accelerating contactor, the generator field relay, the advancer motor, a leveling inductor, the high-speed relay, a notching magnet, or a car call relay), drawn charred on its card. The car carries on as well as the controller lets it: a slow run, a button that won't register, a car that won't level, a stepper that can't notch one way. More than one can go.
+  - **A burnt-out coil.** A relay's coil stops pulling in (an accelerating contactor, the generator field relay, the advancer motor, a leveling inductor, the high-speed relay, a notching magnet, or a car call relay), drawn charred on its card. The car keeps going as well as the controller lets it: a slow run, a button that won't register, a car that won't level, a stepper that can't notch one way. More than one can go.
   - **A dragging brake.** The shoes don't lift clear. The motor works against them and heats until the overload relay trips.
   - **A blown fuse.** An old link lets go, and the controller goes dead.
   - **A governor switch** that opens on its own, stopping the car until it is reset.
@@ -97,7 +97,7 @@ Hover any relay to see what it does. The Sequence panel logs every relay as it p
 - **Two-speed AC.** The car's cams, floor relays and stopping accuracy: Nidec MCE's notes on two-speed AC control, and an excerpt from Wiley's *Essentials of Elevatoring*.
 - **The stepped slowdown.** Dunn, US 2,271,998: selector switches close the accelerating contactors in turn and open them in reverse on the slowdown.
 - **The stepping selector.** Senn, US 3,592,296 (Reliance Electric, 1971): a rotary stepping switch with up and down notching magnets, notched by vanes in the hoistway. Senn also corrects the stepper from coded vanes at every landing, which this car does without.
-- **Group dispatching.** Watson, US 2,284,113 (throw-over relays); Glaser, US 3,412,826 (the free and parked cars); Gina Barney's history of lift traffic control (Westinghouse's 1933 nearest-car rule).
+- **Group dispatching.** Watson, US 2,284,113 (throw-over relays); Glaser, US 3,412,826 (the free and parked cars); Gina Barney's history of elevator traffic control (Westinghouse's 1933 nearest-car rule).
 - **Governors and safeties.** California Code of Regulations Title 8, §3036, and the governor rules it follows: the switch opens before the jaws, stays open until reset by hand, and slow cars have a minimum tripping speed. Car-top inspection stations: constant-pressure buttons and an inspection speed of at most 150 ft/min.
 
 Distances, speeds and timings are representative, not taken from one installation. The stepped-selector controller is a composite: a stepping selector after Senn's patent, the two-speed AC car's floor relays, and the Otis's stepped drive and inductor leveling, scaled up into a controller that does everything with relays, rather than any one maker's wiring. I couldn't find a Westinghouse description of a stepping selector, and the terminal reset and homing run that keep this one right are my own reconstruction. The dispatcher's cost rule, the fuse and overload heating curves, and the exact wiring of the inspection and throw-over circuits are my own reconstructions in the spirit of those sources, not copies of a particular controller.
@@ -138,24 +138,37 @@ Distances, speeds and timings are representative, not taken from one installatio
 | `Space` | Pause or run the clock |
 | `[` / `]` | Slow motion, or faster (0.05× to 4×) |
 | `Ctrl+R` | Reset the machine |
-| `?` | Show or hide the shortcuts |
-| `Q` | Quit |
+| `F1` or `?` | Show or hide the keyboard shortcuts |
+| `Alt+F4` | Exit |
 
 The hall buttons, the car station, the relays, the machine room's reset buttons, the sliders and the toggles can be clicked too.
 
-## Build
+## Running it
+
+`bin\package.ps1` builds **`dist\Relay Lift.exe`**, a single, self-contained program for 64-bit Windows 10 or 11. It needs nothing else installed, so you can copy it anywhere or send it to a friend. Windows SmartScreen may warn about an unrecognized app the first time it runs, because the exe isn't code-signed: choose **More info**, then **Run anyway**.
+
+The app looks and behaves like a Windows app. It uses Fluent (WinUI 3) controls, follows your light or dark mode and accent color from **Settings > Personalization > Colors** (and switches live when you change them), and has Windows 11's rounded corners. It has a menu bar, opens **Keyboard Shortcuts** on `F1`, closes with `Alt+F4`, and remembers its window size and position between runs. It's in US English.
+
+## Building
+
+You need Qt 6 from [MSYS2](https://www.msys2.org)'s UCRT64 environment. In an MSYS2 shell, install it once:
 
 ```sh
-bin/build                                 # into build/
-bin/test                                  # the tests, offscreen
-cmake --install build --prefix ~/.local   # into the app launcher
+pacman -S mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,qt6-base,qt6-declarative,qt6-multimedia,qt6-tools,qt6-static}
 ```
 
-### Windows
+Then, in PowerShell from the project folder:
 
-`bin/windows` cross-compiles a Windows build with MinGW in a Fedora container (it needs podman or docker), and zips it as `dist/relaylift-<version>-windows-x64.zip`. Inside is a portable `Relay Lift` folder for 64-bit Windows 10 or later: unzip it anywhere and run `relaylift.exe`, with nothing to install. The Qt DLLs, plugins and QML modules it needs sit beside it.
+```powershell
+bin\build.ps1               # build into build-win\
+bin\test.ps1                # build and run the tests
+bin\package.ps1             # build the standalone dist\Relay Lift.exe
+bin\package.ps1 -Install    # ...and install it with a Start menu shortcut
+```
 
-On Windows there's no Omarchy theme or language to follow, so the window uses its dark default palette, in English.
+The scripts look for MSYS2 in `C:\msys64` or `D:\msys64`; set `MSYS2_ROOT` if it's somewhere else. `bin\build.ps1` and `bin\test.ps1` use MSYS2's regular (shared) Qt; `bin\package.ps1` uses its static Qt (`qt6-static`) and links everything into the exe: Qt, the compiled QML, the Fluent style and the C++ runtime.
+
+The project still builds on Linux with Qt 6 and CMake (`bin/build`, `bin/test`), with the same Fluent look.
 
 ## License
 

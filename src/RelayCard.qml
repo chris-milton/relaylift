@@ -1,13 +1,13 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
+import QtQuick.Controls.FluentWinUI3
 
-// One relay on the controller panel: its coil, glowing while energised, and
+// One relay on the controller panel: its coil, glowing while energized, and
 // its armature, pulled in against the pole face while picked up. Between the
 // two, the relay is timing: the coil is on and the armature hasn't followed
 // yet, or the other way round. A click puts a hand on the armature: held in
 // against the pole face, or (right click) wedged out, whatever the coil does.
-// A coil that has burnt out is drawn charred: energised or not, it no longer
+// A coil that has burnt out is drawn charred: energized or not, it no longer
 // pulls the armature in.
 Item {
     id: card
@@ -127,8 +127,8 @@ Item {
     }
     ToolTip.visible: hand.containsMouse && card.description !== ""
     ToolTip.delay: 300
-    ToolTip.text: card.forced > 0 ? card.description + "\n" + qsTr("Held in by hand. Click to let go.")
-                  : card.forced < 0 ? card.description + "\n" + qsTr("Wedged out by hand. Right-click to let go.")
-                  : card.burnt ? card.description + "\n" + qsTr("Its coil has burnt out. Repair it from the machine room.")
+    ToolTip.text: card.forced > 0 ? card.description + "\n" + "Held in by hand. Click to let go."
+                  : card.forced < 0 ? card.description + "\n" + "Wedged out by hand. Right-click to let go."
+                  : card.burnt ? card.description + "\n" + "Its coil has burnt out. Repair it from the machine room."
                   : card.description
 }
